@@ -238,7 +238,9 @@ def build(floor, pve_floor, ws_floor):
             label(centre(sx), floor + 11, gz1 + 1.5, title, tip1, title_color, 4),
         ]
     f['build'] = b
-    f['build'] += [f'function {NS}:build_returns', f'function {NS}:fix_villagers']
+    # Re-assert the hub world spawn: re-running workshop:setup would otherwise move it to the Workshop lobby.
+    f['build'] += [f'function {NS}:build_returns', f'function {NS}:fix_villagers',
+                   f'setworldspawn {spawn_block[0]} {spawn_block[1]} {spawn_block[2]} 180']
 
     # ---- return plates inside the two lobbies --------------------------------------------------
     rx, ry, rz = pve_return
@@ -308,14 +310,15 @@ def build(floor, pve_floor, ws_floor):
         f[f'set_{mode}'].append(f'tag @s add csmc_movement_{mode}')
         f[f'check_{mode}'] = [f'execute unless entity @s[tag=csmc_movement_{mode},{others}] run function {NS}:set_{mode}']
     f['tick'] = [
-        f'gamemode adventure @a[tag=!{ADMIN},gamemode=!adventure]',
+        # Spectators are left alone (Workshop restores spectator mode for players who were spectating).
+        f'execute as @a[tag=!{ADMIN},gamemode=!adventure] unless entity @s[gamemode=spectator] run gamemode adventure',
         # Void world: anything outside the union of the three areas (which includes everything below y 40) goes home.
         f'execute as @a[tag=!{ADMIN}] at @s {outside} run function {NS}:return_to_hub',
         f'execute as @a[tag=csmc_safe] at @s {not_safe} run function {NS}:leave_safe',
         *[f'execute as @a[{box_selector(box)}] run function {NS}:safe' for box in safe_boxes],
         # Auto-bhop in the hub, the lobbies and in transit; competitive (no auto-bhop) inside the arenas.
-        *[f'execute as @a[{box_selector(box)}] run function {NS}:check_competitive' for box in arenas],
-        f'execute as @a at @s {in_arena} run function {NS}:check_bhop',
+        *[f'execute as @a[tag=!{ADMIN},{box_selector(box)}] run function {NS}:check_competitive' for box in arenas],
+        f'execute as @a[tag=!{ADMIN}] at @s {in_arena} run function {NS}:check_bhop',
         f'kill @e[type=minecraft:item,{box_selector(hub)}]',
         f'function {NS}:fix_villagers',
         plate_check(pve_plate, 'to_pve'),

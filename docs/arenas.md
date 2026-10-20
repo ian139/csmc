@@ -22,7 +22,7 @@ Arena entry and match start never remove personal items: other weapons, skins, c
 
 Completed games award the winner **2 Weapon Cases + 1 Loadout Case** (`csmc:inventory_weapon_case`), and other participants **1 Weapon Case**. PvE uses the highest positive kill count (tied leaders share the winning payout); a zero-kill round has no winner. PvP pays the first-to-five winner and the other duelist. STOP/abort and repeated completion calls do not award cases. Rewards stay in your inventory after the game.
 
-PvE rewards owed to players on the death screen are queued until they respawn, rather than given into inventory that vanilla discards. The queue survives round cleanup and reconnects. Regeneration preserves dropped weapons and case rewards when a full inventory causes overflow.
+PvE rewards owed to players on the death screen are queued until they respawn, rather than given into inventory that vanilla discards. The queue survives round cleanup and reconnects. Regeneration removes only arena litter from the arena floor (wave-mob drops and arena-issued ammunition, golden apples and chainmail); dropped weapons, cases and other personal items are kept.
 
 ## 1v1 PvP arena (mirror of the PvE arena)
 
@@ -35,8 +35,8 @@ PvE rewards owed to players on the death screen are queued until they respawn, r
 
 ## Workshop 1v1: am_grass2 and nugget trading
 
-This is an **additional arena for its own server/world**, not a replacement for
-either arena above. Enable command blocks on that new server. The generator
+This arena can run on its own server, or together with the PvE arena in the hub world ([hub.md](hub.md)), where
+`csmc_hub` re-pins the shared settings after this pack's setup. Enable command blocks on that server. The generator
 requires an explicit world path so it cannot accidentally target the default development world:
 
 ```sh
@@ -48,8 +48,9 @@ forceloaded chunks to load, then `function workshop:build_all`. The lobby is at
 `48 65 -20` for floor 64. Use JOIN BLUE / JOIN RED, then START; the other buttons
 stop/leave and rebuild the map. Setup enables `keepInventory`, immediate respawn,
 and competitive CS movement **server-wide**, and sets the world spawn to the
-open-sky lobby with spawn radius zero. This pack therefore belongs on a separate
-server. It does not change either existing arena's functions or state.
+open-sky lobby with spawn radius zero. On a standalone server that is what you want; in the hub world run
+`csmc_hub:setup` and `csmc_hub:build` afterwards (see [hub.md](hub.md)). It does not change the PvE arena's
+functions or state.
 
 Matches reuse the five-second countdown, first-to-five kills, immediate team
 respawns and three-second respawn protection. Each completed match pays **5 gold

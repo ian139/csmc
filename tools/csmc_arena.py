@@ -163,7 +163,8 @@ def build(floor):
         'kill @e[type=!player,tag=arena_visitor]',
         f'function {NS}:clear_hostiles',
         'kill @e[type=marker,tag=arena_spawn]',
-        f'execute as @e[type=item,x={A_LO},y={lo},z={A_LO},dx=43,dy=18,dz=43] unless items entity @s contents #{NS}:kept_weapons unless items entity @s contents csmc:weapon_case unless items entity @s contents csmc:inventory_weapon_case run kill @s',
+        # Only arena litter (wave-mob drops and arena-issued supplies) is removed; dropped personal property stays.
+        f'execute as @e[type=item,x={A_LO},y={lo},z={A_LO},dx=43,dy=18,dz=43] if items entity @s contents #{NS}:arena_litter run kill @s',
         # Two halves keep each fill under the 32768-block limit.
         fill(A_LO, lo, A_LO, A_HI, mid, A_HI, 'bedrock'),
         fill(A_LO, mid + 1, A_LO, A_HI, hi, A_HI, 'bedrock'),
@@ -279,8 +280,8 @@ def build(floor):
         f'execute if score #state arena_state matches 2 run function {NS}:running',
         f'function {NS}:deliver_rewards',
     ]
-    # Scores survive death/respawn; a dead player's inventory does not when
-    # keepInventory is false. Drain one owed item of each type per living-player tick.
+    # Scores survive death/respawn; a dead player's inventory does not when keepInventory is false (the
+    # combined hub world pins it true, which is also fine). Drain one owed item of each type per living-player tick.
     f['deliver_rewards'] = [
         f'execute as @a[nbt=!{{Health:0.0f}},scores={{arena_cases=1..}}] run function {NS}:deliver_case',
         f'execute as @a[nbt=!{{Health:0.0f}},scores={{arena_loadouts=1..}}] run function {NS}:deliver_loadout',
@@ -448,8 +449,14 @@ def main():
         (functions / f'{name}.mcfunction').write_text('\n'.join(commands) + '\n')
     tags = pack / 'data' / NS / 'tags'
     (tags / 'item').mkdir(parents=True)
+    litter = [f'minecraft:{item}' for item in (
+        'rotten_flesh', 'bone', 'arrow', 'string', 'spider_eye', 'iron_ingot', 'carrot', 'potato', 'bow',
+        'iron_sword', 'iron_shovel', 'golden_apple', 'chainmail_helmet', 'chainmail_chestplate',
+        'chainmail_leggings', 'chainmail_boots')] + [
+        'csmc:rifle_ammo', 'csmc:pistol_ammo', 'csmc:sniper_ammo', 'csmc:shotgun_shells']
     for name, ids in (('kept_weapons', weapons['FIREARM_IDS'] + weapons['KNIFE_IDS']),
-                      ('knives', weapons['KNIFE_IDS'])):
+                      ('knives', weapons['KNIFE_IDS']),
+                      ('arena_litter', litter)):
         (tags / 'item' / f'{name}.json').write_text(json.dumps({'replace': True, 'values': ids}, indent=2) + '\n')
     (tags / 'entity_type').mkdir()
     (tags / 'entity_type' / 'dangerous_mobs.json').write_text(json.dumps(

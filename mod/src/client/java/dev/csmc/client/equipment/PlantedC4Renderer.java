@@ -31,7 +31,6 @@ public final class PlantedC4Renderer extends EntityRenderer<PlantedC4Entity> {
     private static final int LED_DARK = 0xFF3A0A08;
     private static final int LED_DEFUSED = 0xFF30FF50;
     private static final int DIGITS = 0xFFFF4030;
-    private static final int DIGITS_BACKGROUND = 0xC0101010;
     /** Readout height above the feet: just over the grounded model's top. */
     private static final float READOUT_Y = 0.34F;
     private static final float READOUT_SCALE = 0.0125F;
@@ -95,8 +94,9 @@ public final class PlantedC4Renderer extends EntityRenderer<PlantedC4Entity> {
         float y = -font.lineHeight / 2.0F;
         font.drawInBatch(LED, x, y, ledColor, false, matrix, buffers, Font.DisplayMode.NORMAL, 0, ledLight);
         if (digits != null) {
+            // No Font background: its quad lands in front of the glyphs in this camera-facing pose and dims them.
             font.drawInBatch(digits, x + ledWidth + GAP, y, DIGITS, false, matrix, buffers, Font.DisplayMode.NORMAL,
-                    DIGITS_BACKGROUND, LightTexture.FULL_BRIGHT);
+                    0, LightTexture.FULL_BRIGHT);
         }
         poses.popPose();
     }

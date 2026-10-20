@@ -25,8 +25,7 @@ player supplies their own locally exported CS2 assets.
 <table>
 <tr>
 <td><a href="docs/gallery.md"><img src="docs/images/ak-redline-pve.webp" alt="AK-47 Redline in the PvE arena" width="360" /></a></td>
-<td><a href="docs/gallery.md"><img src="docs/images/awp-asiimov-ridge.webp" alt="AWP Asiimov on a ridge" width="360" /></a></td>
-<td><a href="docs/gallery.md"><img src="docs/images/karambit-doppler-workshop.webp" alt="Karambit Doppler in the Workshop arena" width="360" /></a></td>
+<td><a href="docs/gallery.md"><img src="docs/images/awp-dragon-lore-meadow.webp" alt="AWP Dragon Lore in natural mountain terrain" width="360" /></a></td>
 </tr>
 </table>
 

@@ -1,7 +1,5 @@
 package dev.csmc.viewmodel;
 
-import dev.csmc.equipment.PlantedC4Entity;
-
 /**
  * Pure state for the planted C4's approximated display: a M:SS countdown readout rounded up to whole seconds, and an
  * LED that flashes briefly after each server beep. The LED window is shorter than the fastest beep gap, so it still
@@ -10,7 +8,9 @@ import dev.csmc.equipment.PlantedC4Entity;
 public final class PlantedC4Display {
     /** Ticks the LED stays lit after a beep. */
     public static final float LED_TICKS = 1.5F;
-    private static final String[] COUNTDOWN = new String[secondsLeft(PlantedC4Entity.FUSE_TICKS) + 1];
+    /** Longest readout: the documented 40-second fuse; longer fuses clamp to it. */
+    static final int MAX_SECONDS = 40;
+    private static final String[] COUNTDOWN = new String[MAX_SECONDS + 1];
 
     static {
         for (int seconds = 0; seconds < COUNTDOWN.length; seconds++) {
@@ -22,7 +22,7 @@ public final class PlantedC4Display {
 
     /** Whole seconds left, rounded up so the readout reaches 0:00 only when the fuse does. */
     public static int secondsLeft(int fuseTicks) {
-        return (Math.max(0, fuseTicks) + 19) / 20;
+        return fuseTicks <= 0 ? 0 : fuseTicks / 20 + (fuseTicks % 20 == 0 ? 0 : 1);
     }
 
     /** Cached readout for the remaining fuse; never allocates. */

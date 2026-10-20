@@ -23,6 +23,8 @@ public class PlantedC4DisplayTest {
     public void countdownIsCachedAndClampedAboveTheFuse() {
         assertSame(PlantedC4Display.countdown(800), PlantedC4Display.countdown(790));
         assertEquals("0:40", PlantedC4Display.countdown(10_000));
+        assertEquals("0:40", PlantedC4Display.countdown(Integer.MAX_VALUE));
+        assertEquals(107374183, PlantedC4Display.secondsLeft(Integer.MAX_VALUE));
     }
 
     @Test

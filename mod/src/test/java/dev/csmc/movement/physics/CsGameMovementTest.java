@@ -12,7 +12,7 @@ import org.junit.Test;
 
 /**
  * Ground and air behaviour of {@link CsGameMovement} against values derived from the cited Source SDK 2013
- * {@code gamemovement.cpp} formulas and CS:GO cvar defaults (see docs/movement-reference.md).
+ * {@code gamemovement.cpp} formulas and CS:GO cvar defaults (see docs/dev/movement-reference.md).
  */
 public class CsGameMovementTest {
     private static final CsMovementParams COMP = CsMovementParams.COMPETITIVE;

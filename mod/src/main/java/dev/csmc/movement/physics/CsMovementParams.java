@@ -6,7 +6,7 @@ package dev.csmc.movement.physics;
  * {@code max(1, round(tickRate / 20))} substeps (approximation: 64 tick runs as 3 substeps of 1/60 s, 85.3 tick as 4
  * of 1/80 s, 128 tick as 6 of 1/120 s).
  *
- * <p>Every preset value and provenance limitation is cited in {@code docs/movement-reference.md}.
+ * <p>Every preset value and provenance limitation is cited in {@code docs/dev/movement-reference.md}.
  * {@link #COMPETITIVE} uses documented CS:GO cvar defaults; {@link #BHOP} and {@link #SURF} combine community
  * conventions with retained defaults and project-selected nominal tick rates, not complete third-party configs.
  * Exact cvar observations:

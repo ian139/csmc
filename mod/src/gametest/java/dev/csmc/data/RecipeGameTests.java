@@ -25,7 +25,7 @@ import net.minecraft.world.item.crafting.ShapelessRecipe;
 
 public final class RecipeGameTests implements FabricGameTest {
     // A skin needs a real paint kit: survival obtains it by opening a crafted weapon case.
-    // See "Crafting recipes" in docs/setup.md. Never fabricate an unbound skin recipe.
+    // See "Crafting recipes" in docs/gameplay.md. Never fabricate an unbound skin recipe.
     private static final Set<ResourceLocation> EXEMPTIONS = Set.of(CsmcMod.id("weapon_skin"));
 
     @GameTest(template = FabricGameTest.EMPTY_STRUCTURE)

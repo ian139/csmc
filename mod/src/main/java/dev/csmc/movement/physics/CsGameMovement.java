@@ -4,7 +4,7 @@ package dev.csmc.movement.physics;
  * Source-engine player movement ({@code CGameMovement::FullWalkMove} and the functions it calls), ported from Valve's
  * <a href="https://github.com/ValveSoftware/source-sdk-2013/blob/0d8dceea4310fde5706b3ce1c70609d72a38efdf/mp/src/game/shared/gamemovement.cpp#L2025-L2141">Source
  * SDK 2013 game/shared/gamemovement.cpp</a> (all function line ranges below refer to that revision; see also
- * {@code docs/movement-reference.md}) with the Counter-Strike: Global Offensive server variables of {@link CsMovementParams}.
+ * {@code docs/dev/movement-reference.md}) with the Counter-Strike: Global Offensive server variables of {@link CsMovementParams}.
  *
  * <p>Axes: Source units on Minecraft axes (x east, y up, z south), so Source's {@code z}/{@code [2]} component is
  * {@code y} here. Yaw follows Minecraft: forward at yaw 0 is +z and at yaw 90 is -x; the right vector at yaw 0 is -x.

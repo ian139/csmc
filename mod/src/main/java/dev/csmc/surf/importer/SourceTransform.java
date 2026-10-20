@@ -10,7 +10,7 @@ import net.minecraft.world.phys.Vec3;
  * lands on the corner of block {@code origin}.
  *
  * <p>Approximation: 40 Source units per block is the run-wide scale (CS player hull 32 units wide, 72 tall vs
- * Minecraft 0.6 x 1.8 blocks; see docs/surf-import.md). It is not a Valve-defined ratio.
+ * Minecraft 0.6 x 1.8 blocks; see docs/dev/surf-import.md). It is not a Valve-defined ratio.
  */
 public record SourceTransform(int originX, int originY, int originZ) {
     public static final double UNITS_PER_BLOCK = 40.0;

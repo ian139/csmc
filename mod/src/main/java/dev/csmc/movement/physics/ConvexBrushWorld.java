@@ -32,7 +32,7 @@ import java.util.List;
  * a true crossing never traces clear. Entries whose contact lies robustly inside the expanded region of a brush
  * touching the entered one (a sweep escaping an embedded start through neighbouring cells) are not union entries:
  * they are discarded and the next entry is resolved, so a split solid normally escapes like the unsplit one
- * (adjacency is vertex-based; see the limitations in {@code docs/movement-reference.md}).
+ * (adjacency is vertex-based; see the limitations in {@code docs/dev/movement-reference.md}).
  *
  * <p>Brush geometry is translated to a local origin (its bound centre) while vertices are solved, so ramps far from
  * the world origin (e.g. x = 100000 blocks) keep full precision. Traces do not allocate; {@link #reset} reuses its

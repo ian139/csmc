@@ -2,6 +2,7 @@ package dev.csmc;
 
 import com.mojang.serialization.Codec;
 import dev.csmc.ballistics.Ballistics;
+import dev.csmc.data.AmmoType;
 import dev.csmc.data.WeaponRegistry;
 import dev.csmc.grenade.GrenadeRegistry;
 import dev.csmc.gloves.GloveSlot;
@@ -46,8 +47,10 @@ public final class CsmcMod implements ModInitializer {
             BuiltInRegistries.DATA_COMPONENT_TYPE, id("magazine"),
             DataComponentType.<Integer>builder().persistent(Codec.intRange(0, 10000))
                     .networkSynchronized(ByteBufCodecs.VAR_INT).build());
-    public static final Item PISTOL_AMMO = item("pistol_ammo", new Item(new Item.Properties()));
-    public static final Item RIFLE_AMMO = item("rifle_ammo", new Item(new Item.Properties()));
+    public static final Item PISTOL_AMMO = item(AmmoType.PISTOL.itemPath(), new Item(new Item.Properties()));
+    public static final Item RIFLE_AMMO = item(AmmoType.RIFLE.itemPath(), new Item(new Item.Properties()));
+    public static final Item SNIPER_AMMO = item(AmmoType.SNIPER.itemPath(), new Item(new Item.Properties()));
+    public static final Item SHOTGUN_SHELLS = item(AmmoType.SHOTGUN.itemPath(), new Item(new Item.Properties()));
 
     /**
      * Every CS2 firearm, by canonical id: the CS2 {@code weapons.vdata} key without {@code weapon_}
@@ -111,6 +114,8 @@ public final class CsmcMod implements ModInitializer {
                         GUNS.values().forEach(output::accept);
                         output.accept(PISTOL_AMMO);
                         output.accept(RIFLE_AMMO);
+                        output.accept(SNIPER_AMMO);
+                        output.accept(SHOTGUN_SHELLS);
                         output.accept(SkinGameplay.WEAPON_SKIN);
                         output.accept(SkinGameplay.WEAPON_CASE);
                         output.accept(SkinGameplay.INVENTORY_WEAPON_CASE);
@@ -174,18 +179,21 @@ public final class CsmcMod implements ModInitializer {
     }
 
     public static Item ammo(String type) {
-        return switch (type) {
-            case "pistol", "csmc:pistol_ammo" -> PISTOL_AMMO;
-            case "rifle", "csmc:rifle_ammo" -> RIFLE_AMMO;
-            default -> {
-                ResourceLocation id = ResourceLocation.tryParse(type);
-                if (id != null && BuiltInRegistries.ITEM.containsKey(id)) {
-                    yield BuiltInRegistries.ITEM.get(id);
-                }
-                LOGGER.warn("[csmc] Unknown ammo type '{}'; using rifle ammunition", type);
-                yield RIFLE_AMMO;
-            }
-        };
+        AmmoType category = AmmoType.fromDefinition(type);
+        if (category != null) {
+            return switch (category) {
+                case PISTOL -> PISTOL_AMMO;
+                case RIFLE -> RIFLE_AMMO;
+                case SNIPER -> SNIPER_AMMO;
+                case SHOTGUN -> SHOTGUN_SHELLS;
+            };
+        }
+        ResourceLocation id = ResourceLocation.tryParse(type);
+        if (id != null && BuiltInRegistries.ITEM.containsKey(id)) {
+            return BuiltInRegistries.ITEM.get(id);
+        }
+        LOGGER.warn("[csmc] Unknown ammo type '{}'; using rifle ammunition", type);
+        return RIFLE_AMMO;
     }
 
     @Override

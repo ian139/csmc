@@ -27,9 +27,9 @@ Requested features to plan after current work; not started or scheduled. No impl
 - [ ] Add all discovered usable items, with their relevant first-person hand/viewmodels, arms/gloves, animations, sounds, and gameplay effects where available; document missing assets or behavior.
 
 ## Ammunition categories
-- [ ] Add dedicated sniper ammunition and shotgun shells.
-- [ ] Make pistols and SMGs share one ammunition type; retain rifle ammunition for rifles and machine guns.
-- [ ] Update weapon assignments, reload consumption, reserve HUD, crafting, and item labels consistently.
+- [x] Add dedicated sniper ammunition and shotgun shells.
+- [x] Make pistols and SMGs share one ammunition type; retain rifle ammunition for rifles and machine guns.
+- [x] Update weapon assignments, reload consumption, reserve HUD, crafting, and item labels consistently.
 
 ## Weapon damage and role balancing
 - [ ] Keep guns highly damaging and stronger than vanilla weapons, while giving each gun a useful role rather than making one gun the best choice everywhere.

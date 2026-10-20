@@ -196,9 +196,28 @@ Decoded inputs are shared across variants in an in-memory cache of at most an ei
 
 To check a skin in game without any input, add `-Dcsmc.devSkin=<weapon>:<paint_kit>[:<wear>[:<seed>]]` to the dev smoke hook. Each joining player's selected hotbar slot gets that skinned gun. For example, `JAVA_TOOL_OPTIONS="-Dcsmc.devScreenshot=true -Dcsmc.devSkin=ak47:801:0.05:0"` captures an AK-47 | Asiimov.
 
+## Ammunition types
+
+Each gun's `ammo_type` selects the ammunition item that fills its magazine and supplies its reserve. Reload pulls the missing rounds from every matching stack in the inventory, and the reserve HUD totals all of them. A gun's class comes from its CS2 `m_WeaponType` during import; an authored `ammo_type` in the datapack wins over that.
+
+| `ammo_type` | Item (`csmc:`) | Weapon class | Explicit memberships |
+|---|---|---|---|
+| `pistol` | `pistol_ammo` (Pistol/SMG ammunition) | Pistols, SMGs and the taser | Pistols: `glock`, `hkp2000`, `usp_silencer`, `p250`, `fiveseven`, `tec9`, `cz75a`, `deagle`, `elite`, `revolver`. SMGs: `mac10`, `mp9`, `mp7`, `mp5sd`, `ump45`, `p90`, `bizon`. Taser: `taser`. |
+| `rifle` | `rifle_ammo` (Rifle ammunition) | Rifles and machine guns | Rifles: `famas`, `galilar`, `ak47`, `m4a1`, `m4a1_silencer`, `aug`, `sg556`, `m14`. Machine guns: `m249`, `negev`. |
+| `sniper` | `sniper_ammo` (Sniper ammunition) | Sniper rifles | `ssg08`, `awp`, `scar20`, `g3sg1`. |
+| `shotgun` | `shotgun_shells` (Shotgun shells) | Shotguns | `nova`, `xm1014`, `mag7`, `sawedoff`. |
+
+All 36 firearms are covered: 18 pistol-ammo guns (10 pistols, 7 SMGs, the taser), 10 rifle-ammo guns, 4 sniper and 4 shotgun guns.
+
+- **M14 is a rifle.** Its vdata `m_WeaponType` is `WEAPONTYPE_RIFLE`, so it uses rifle ammunition even though its placeholder stats are sniper-like.
+- **SMGs changed from rifle to pistol.** `mac10` through `bizon` previously took rifle ammunition and now take pistol/SMG ammunition. This is an explicit reclassification.
+- **No stack migration.** Existing `rifle_ammo` stacks are not converted. Rifles and machine guns keep using them, and SMGs reload only from pistol/SMG stacks.
+- **Taser (Zeus) keeps pistol ammunition.** It still uses one pistol/SMG round per charge. Its zero reserve and existing reload timing are unchanged by this change.
+- **Crafting cost is a balance input, not a damage change.** Per craft: pistol/SMG 4 iron nuggets + 1 gunpowder for 16 rounds; rifle 4 iron nuggets + 2 gunpowder for 16 rounds; sniper 4 iron ingots + 1 iron nugget + 1 gunpowder for 8 rounds; shells 4 iron nuggets + 1 paper + 1 gunpowder for 8 shells. That is about 0.31, 0.38, 0.75 and 0.75 ingredient items per round. Sniper rounds cost more than rifle rounds by design. Damage, reload and reserve values are not tuned here; they stay under the open balancing backlog item.
+
 ## Crafting recipes
 
-Every registered item is survival-obtainable: craft all 36 firearms, all 22 knives, all 8 gloves (see [Gloves](#gloves)), both ammunition types, all six grenades and weapon cases using vanilla materials. **`csmc:weapon_skin` is the only direct-recipe exemption:** open a crafted weapon case to obtain an attachment bound to a real paint kit from the local skin catalog. No standalone recipe invents a paint kit. A gun plus its matching skin uses the existing special application recipe; a skinned gun alone removes the skin.
+Every registered item is survival-obtainable: craft all 36 firearms, all 22 knives, all 8 gloves (see [Gloves](#gloves)), all four ammunition types, all six grenades and weapon cases using vanilla materials. **`csmc:weapon_skin` is the only direct-recipe exemption:** open a crafted weapon case to obtain an attachment bound to a real paint kit from the local skin catalog. No standalone recipe invents a paint kit. A gun plus its matching skin uses the existing special application recipe; a skinned gun alone removes the skin.
 
 Use a crafting table. Patterns below show rows separated by `/`, with `_` for an empty slot; horizontal mirrors also work. Recipes do not require recipe-book unlocks: place the ingredients manually. Each recipe makes one item unless a batch size is shown.
 
@@ -243,12 +262,14 @@ For firearms: `I` = iron ingot, `R` = redstone dust, `S` = stick, `B` = iron blo
 | `negev` | `III/IBR/IS_` |
 | `taser` | `_C_/IRI/_S_` |
 
-Utility recipes use the per-row ingredient key below (`I` always means iron ingot and `G` means gunpowder here). Minecraft 1.21.1 has no vanilla copper nugget; both ammo batches use iron nuggets.
+Utility recipes use the per-row ingredient key below (`I` always means iron ingot and `G` means gunpowder here). Minecraft 1.21.1 has no vanilla copper nugget; the pistol and rifle batches use iron nuggets, the sniper batch uses iron ingots with a nugget, and the shell batch uses iron nuggets with paper.
 
 | Item (`csmc:`) | Pattern | Other ingredients / output |
 |---|---|---|
 | `pistol_ammo` | `_N_/NGN/_N_` | `N` = iron nugget; **16 rounds** |
 | `rifle_ammo` | `NGN/NGN` | `N` = iron nugget; **16 rounds** |
+| `sniper_ammo` | `IGI/INI` | `I` = iron ingot, `G` = gunpowder, `N` = iron nugget; **8 rounds** |
+| `shotgun_shells` | `NPN/NGN` | `N` = iron nugget, `P` = paper, `G` = gunpowder; **8 shells** |
 | `hegrenade` | `_I_/ITI/_G_` | `T` = TNT |
 | `flashbang` | `_I_/ILI/_R_` | `L` = glowstone dust, `R` = redstone dust |
 | `smokegrenade` | `_S_/ICI/_G_` | `S` = string, `C` = coal |
@@ -443,7 +464,7 @@ Knife finishes have no `[kit]weapon_*` association in `items_game`. The skin exp
 - **HUD:** a bossbar (countdown, then time left), an actionbar mobs-left counter, and a sidebar scoreboard of kills per player. A round ends with the kill totals and winner in chat, and the arena regenerates 5 seconds later.
 - A hidden repeating command block in the lobby floor runs `csmc_arena:tick`. The pack is the only source of the build, so `build_arena` and `build_lobby` always restore it exactly. Re-run the tool after editing it, then `/reload`.
 
-Arena entry and match start clear carried items **except registered CSMC firearms and knives**, preserving their skins and other components. Store anything else in the lobby's ender chest before joining. Each missing AK-47, M4A4 (`m4a1`) and AWP is supplied, with ammunition, full chainmail enchanted with Unbreaking III and Blast Protection IV, and five normal golden apples. Re-entering replaces consumable supplies rather than accumulating them. Both lobbies have additional lighting; dangerous mobs inside the arena/lobby are cleared before entry and match start.
+Arena entry and match start clear carried items **except registered CSMC firearms and knives**, preserving their skins and other components. Store anything else in the lobby's ender chest before joining. Each missing AK-47, M4A4 (`m4a1`) and AWP is supplied, with ammunition (180 rifle, 60 pistol/SMG and 30 sniper rounds), full chainmail enchanted with Unbreaking III and Blast Protection IV, and five normal golden apples. Re-entering replaces consumable supplies rather than accumulating them. Both lobbies have additional lighting; dangerous mobs inside the arena/lobby are cleared before entry and match start.
 
 Completed games award the winner **2 Weapon Cases + 1 Loadout Case** (`csmc:inventory_weapon_case`), and other participants **1 Weapon Case**. PvE uses the highest positive kill count (tied leaders share the winning payout); a zero-kill round has no winner. PvP pays the first-to-five winner and the other duelist. STOP/abort and repeated completion calls do not award cases. Rewards remain after the game; put them in your ender chest before the next entry clears non-weapon items.
 

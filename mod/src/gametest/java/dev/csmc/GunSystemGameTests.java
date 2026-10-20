@@ -8,12 +8,15 @@ import dev.csmc.network.GunSoundPayload;
 import io.netty.buffer.Unpooled;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import dev.csmc.server.GunSystem;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
@@ -214,6 +217,77 @@ public final class GunSystemGameTests implements FabricGameTest {
         helper.runAfterDelay(duration * 2 + 5, () -> {
             helper.assertValueEqual(63 - ammo.getCount(), 5, "five shells loaded");
             remove(player);
+            helper.succeed();
+        });
+    }
+
+    /** Wrong categories never reload; mixed reserves and the HUD's counter use the same item mapping. */
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE, timeoutTicks = 300)
+    public void everyWeaponReloadsOnlyItsCategoryAndCountsMatchingHudReserve(GameTestHelper helper) {
+        record Scenario(String id, ServerPlayer player, ItemStack gun, WeaponData data,
+                        Item expected, List<ItemStack> wrong) {}
+        List<Scenario> scenarios = new ArrayList<>();
+        Item[] categories = {CsmcMod.PISTOL_AMMO, CsmcMod.RIFLE_AMMO,
+                CsmcMod.SNIPER_AMMO, CsmcMod.SHOTGUN_SHELLS};
+        Map<String, Item> expected = new java.util.HashMap<>();
+        Map<String, Item> groups = Map.of(
+                "glock hkp2000 usp_silencer p250 fiveseven tec9 cz75a deagle elite revolver mac10 mp9 mp7 mp5sd ump45 p90 bizon taser", CsmcMod.PISTOL_AMMO,
+                "famas galilar ak47 m4a1 m4a1_silencer aug sg556 m14 m249 negev", CsmcMod.RIFLE_AMMO,
+                "ssg08 awp scar20 g3sg1", CsmcMod.SNIPER_AMMO,
+                "nova xm1014 mag7 sawedoff", CsmcMod.SHOTGUN_SHELLS);
+        groups.forEach((ids, ammo) -> {
+            for (String id : ids.split(" ")) expected.put(id, ammo);
+        });
+        long longest = 1;
+        for (String id : CsmcMod.FIREARM_IDS) {
+            WeaponData data = WeaponRegistry.get(CsmcMod.id(id));
+            Item ammo = expected.get(id);
+            helper.assertTrue(ammo != null, "test covers " + id);
+            helper.assertValueEqual(CsmcMod.ammo(data.ammoType()), ammo, id + " ammo category");
+            helper.assertValueEqual(CsmcMod.ammo(BuiltInRegistries.ITEM.getKey(ammo).toString()), ammo,
+                    id + " accepts the item-id ammo definition");
+            ServerPlayer player = player(helper);
+            ItemStack gun = new ItemStack(CsmcMod.GUNS.get(id));
+            gun.set(CsmcMod.MAGAZINE, Math.max(0, data.magazineSize() - 3));
+            player.getInventory().setItem(0, gun);
+            player.getInventory().selected = 0;
+            List<ItemStack> wrong = new ArrayList<>();
+            for (Item other : categories) {
+                if (other == ammo) continue;
+                ItemStack stack = new ItemStack(other, 11);
+                player.getInventory().setItem(wrong.size() + 1, stack);
+                wrong.add(stack);
+            }
+            helper.assertValueEqual(GunSystem.countAmmo(player, ammo), 0, id + " wrong-only HUD reserve");
+            GunSystem.handle(player, GunActionPayload.RELOAD);
+            scenarios.add(new Scenario(id, player, gun, data, ammo, wrong));
+            longest = Math.max(longest, (long) Math.ceil(data.reloadTimeS() * 20));
+        }
+        long delay = longest + 3;
+        helper.runAfterDelay(delay, () -> {
+            for (Scenario scenario : scenarios) {
+                helper.assertValueEqual(scenario.gun().getOrDefault(CsmcMod.MAGAZINE, 0),
+                        Math.max(0, scenario.data().magazineSize() - 3), scenario.id() + " rejects wrong ammo");
+                scenario.player().getInventory().setItem(20, new ItemStack(scenario.expected(), 1));
+                // Offhand rounds are part of the same inventory reserve used by the HUD.
+                scenario.player().getInventory().setItem(40, new ItemStack(scenario.expected(), 4));
+                helper.assertValueEqual(GunSystem.countAmmo(scenario.player(), scenario.expected()), 5,
+                        scenario.id() + " mixed-inventory HUD reserve");
+                GunSystem.handle(scenario.player(), GunActionPayload.RELOAD);
+            }
+        });
+        helper.runAfterDelay(delay * 2, () -> {
+            for (Scenario scenario : scenarios) {
+                helper.assertValueEqual(scenario.gun().getOrDefault(CsmcMod.MAGAZINE, 0),
+                        scenario.data().magazineSize(), scenario.id() + " loads matching ammo across stacks");
+                int loaded = Math.min(3, scenario.data().magazineSize());
+                helper.assertValueEqual(GunSystem.countAmmo(scenario.player(), scenario.expected()), 5 - loaded,
+                        scenario.id() + " HUD reserve after reload");
+                for (ItemStack wrong : scenario.wrong()) {
+                    helper.assertValueEqual(wrong.getCount(), 11, scenario.id() + " preserves other ammo");
+                }
+                remove(scenario.player());
+            }
             helper.succeed();
         });
     }

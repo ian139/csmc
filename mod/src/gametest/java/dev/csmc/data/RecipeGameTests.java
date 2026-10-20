@@ -14,6 +14,10 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 
@@ -79,6 +83,43 @@ public final class RecipeGameTests implements FabricGameTest {
             helper.assertValueEqual(counts.get(CsmcMod.id(id)), 1, "recipes for " + id);
         }
         helper.assertValueEqual(counts.size(), CsmcMod.GLOVE_IDS.size(), "8 glove recipes");
+        helper.succeed();
+    }
+
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE)
+    public void ammunitionBatchesMatchTheirDocumentedRecipes(GameTestHelper helper) {
+        record Batch(String id, int width, int height, int yield, List<Item> grid) {}
+        List<Batch> batches = List.of(
+                new Batch("pistol_ammo", 3, 3, 16, List.of(
+                        Items.AIR, Items.IRON_NUGGET, Items.AIR,
+                        Items.IRON_NUGGET, Items.GUNPOWDER, Items.IRON_NUGGET,
+                        Items.AIR, Items.IRON_NUGGET, Items.AIR)),
+                new Batch("rifle_ammo", 3, 2, 16, List.of(
+                        Items.IRON_NUGGET, Items.GUNPOWDER, Items.IRON_NUGGET,
+                        Items.IRON_NUGGET, Items.GUNPOWDER, Items.IRON_NUGGET)),
+                new Batch("sniper_ammo", 3, 2, 8, List.of(
+                        Items.IRON_INGOT, Items.GUNPOWDER, Items.IRON_INGOT,
+                        Items.IRON_INGOT, Items.IRON_NUGGET, Items.IRON_INGOT)),
+                new Batch("shotgun_shells", 3, 2, 8, List.of(
+                        Items.IRON_NUGGET, Items.PAPER, Items.IRON_NUGGET,
+                        Items.IRON_NUGGET, Items.GUNPOWDER, Items.IRON_NUGGET)));
+        var level = helper.getLevel();
+        var manager = level.getServer().getRecipeManager();
+        for (Batch batch : batches) {
+            var holder = manager.byKey(CsmcMod.id(batch.id())).orElseThrow();
+            helper.assertTrue(holder.value() instanceof ShapedRecipe, batch.id() + " shaped batch");
+            ShapedRecipe recipe = (ShapedRecipe) holder.value();
+            CraftingInput input = CraftingInput.of(batch.width(), batch.height(),
+                    batch.grid().stream().map(ItemStack::new).toList());
+            helper.assertTrue(recipe.matches(input, level), batch.id() + " documented ingredients");
+            ItemStack output = recipe.assemble(input, level.registryAccess());
+            helper.assertValueEqual(BuiltInRegistries.ITEM.getKey(output.getItem()), CsmcMod.id(batch.id()),
+                    batch.id() + " result");
+            helper.assertValueEqual(output.getCount(), batch.yield(), batch.id() + " batch yield");
+            long recipes = manager.getRecipes().stream().filter(candidate ->
+                    candidate.value().getResultItem(level.registryAccess()).is(output.getItem())).count();
+            helper.assertValueEqual(recipes, 1L, batch.id() + " has exactly one recipe");
+        }
         helper.succeed();
     }
 

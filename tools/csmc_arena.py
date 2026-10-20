@@ -127,6 +127,7 @@ def build(floor):
         f'execute unless items entity @s container.* #{NS}:knives unless items entity @s weapon.offhand #{NS}:knives run give @s csmc:knife',
         'give @s csmc:rifle_ammo 180',
         'give @s csmc:pistol_ammo 60',
+        'give @s csmc:sniper_ammo 30',
         'give @s minecraft:golden_apple 5',
     ]
     enchantments = '[minecraft:enchantments={levels:{"minecraft:unbreaking":3,"minecraft:blast_protection":4}}]'

@@ -441,7 +441,8 @@ public final class GunSystem {
         }
     }
 
-    private static int countAmmo(ServerPlayer player, Item ammo) {
+    /** Total matching inventory rounds, including offhand; shared by reload checks and the reserve HUD. */
+    public static int countAmmo(ServerPlayer player, Item ammo) {
         int count = 0;
         for (int slot = 0; slot < player.getInventory().getContainerSize(); slot++) {
             ItemStack stack = player.getInventory().getItem(slot);

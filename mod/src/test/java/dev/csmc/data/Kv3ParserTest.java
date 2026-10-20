@@ -138,7 +138,7 @@ public class Kv3ParserTest {
         assertEquals(3.07, imported.get("m4a1").get("reload_time_s").getAsDouble(), 1e-9);
         assertEquals(90, imported.get("m4a1").get("reserve_ammo").getAsInt());
         assertEquals(150, imported.get("p90").get("reserve_ammo").getAsInt());
-        assertEquals("rifle", imported.get("p90").get("ammo_type").getAsString());
+        assertEquals("pistol", imported.get("p90").get("ammo_type").getAsString());
         assertEquals("pistol", imported.get("cz75a").get("ammo_type").getAsString());
     }
 

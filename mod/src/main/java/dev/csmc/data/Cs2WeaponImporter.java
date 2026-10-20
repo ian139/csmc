@@ -51,18 +51,6 @@ public final class Cs2WeaponImporter {
 
     private Cs2WeaponImporter() {}
 
-    private static String ammoType(String id, String weaponType) {
-        return switch (weaponType) {
-            case "WEAPONTYPE_PISTOL" -> "pistol";
-            case "WEAPONTYPE_SUBMACHINEGUN", "WEAPONTYPE_RIFLE", "WEAPONTYPE_SHOTGUN",
-                    "WEAPONTYPE_SNIPER_RIFLE", "WEAPONTYPE_MACHINEGUN", "WEAPONTYPE_TASER" -> "rifle";
-            default -> {
-                LOGGER.warn("[csmc] Weapon {} has unknown CS2 weapon type '{}'; using rifle ammo", id, weaponType);
-                yield "rifle";
-            }
-        };
-    }
-
     /** Reads a cache export and overlays it onto authored definitions; no Valve data is persisted. */
     public static Map<String, JsonObject> load(Path source, Map<String, JsonObject> authored) throws IOException {
         return importText(Files.readString(source), authored);
@@ -148,7 +136,7 @@ public final class Cs2WeaponImporter {
             copy(values, field.getValue(), json, field.getKey());
         }
         JsonElement type = primary(values.get("m_WeaponType"));
-        json.addProperty("ammo_type", ammoType(id, type == null ? "" : type.getAsString()));
+        json.addProperty("ammo_type", AmmoType.fromWeaponType(id, type == null ? "" : type.getAsString()).key());
         JsonObject inaccuracy = new JsonObject();
         for (String stance : STANCES) {
             copy(values, "m_flInaccuracy" + capitalize(stance), inaccuracy, stance);

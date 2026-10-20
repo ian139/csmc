@@ -69,7 +69,8 @@ def build(floor):
     checks = ' '.join(f'unless items entity @s {slot} #{NS}:knives'
                       for slot in ('hotbar.*', 'inventory.*', 'weapon.offhand', 'armor.*'))
     f['loadout'] += [f'execute {checks} run give @s csmc:knife',
-                     'give @s csmc:rifle_ammo 180', 'give @s csmc:pistol_ammo 60']
+                     'give @s csmc:rifle_ammo 180', 'give @s csmc:pistol_ammo 60',
+                     'give @s csmc:sniper_ammo 30']
     for slot, item in (('head', 'helmet'), ('chest', 'chestplate'), ('legs', 'leggings'), ('feet', 'boots')):
         f['loadout'].append(
             f'item replace entity @s armor.{slot} with minecraft:chainmail_{item}'

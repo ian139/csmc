@@ -47,7 +47,7 @@ final class WeaponPlaceholders {
         json.addProperty("max_speed", sniper ? 200 : 230);
         json.addProperty("spread_base", shotgun ? 0.04 : boltSniper ? 0.0003 : 0.002);
         json.addProperty("automatic", automatic);
-        json.addProperty("ammo_type", pistol ? "pistol" : "rifle");
+        json.addProperty("ammo_type", AmmoType.forPlaceholder(id).key());
         JsonObject inaccuracy = new JsonObject();
         inaccuracy.addProperty("stand", boltSniper ? 0.08 : sniper ? 0.06 : 0.008);
         inaccuracy.addProperty("crouch", boltSniper ? 0.06 : sniper ? 0.04 : 0.005);

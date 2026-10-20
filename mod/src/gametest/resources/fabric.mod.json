@@ -18,7 +18,8 @@
       "dev.csmc.ballistics.BlockDestructionProbeGameTests",
       "dev.csmc.grenade.GrenadeGameTests",
       "dev.csmc.melee.KnifeGameTests",
-      "dev.csmc.gloves.GloveGameTests"
+      "dev.csmc.gloves.GloveGameTests",
+      "dev.csmc.equipment.EquipmentGameTests"
     ]
   },
   "depends": {

@@ -1,6 +1,7 @@
 package dev.csmc.data;
 
 import dev.csmc.CsmcMod;
+import dev.csmc.equipment.EquipmentRegistry;
 import dev.csmc.item.GloveItem;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -14,8 +15,10 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.ShapedRecipe;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
 
 public final class RecipeGameTests implements FabricGameTest {
     // A skin needs a real paint kit: survival obtains it by opening a crafted weapon case.
@@ -80,6 +83,54 @@ public final class RecipeGameTests implements FabricGameTest {
         }
         helper.assertValueEqual(counts.size(), CsmcMod.GLOVE_IDS.size(), "8 glove recipes");
         helper.succeed();
+    }
+
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE)
+    public void everyEquipmentItemHasExactlyOneRecipe(GameTestHelper helper) {
+        var level = helper.getLevel();
+        List<Item> equipment = List.of(EquipmentRegistry.HEALTHSHOT, EquipmentRegistry.C4, EquipmentRegistry.DEFUSE_KIT);
+        Map<Item, Integer> counts = new HashMap<>();
+        for (var holder : level.getServer().getRecipeManager().getRecipes()) {
+            var result = holder.value().getResultItem(level.registryAccess());
+            if (equipment.contains(result.getItem())) {
+                helper.assertValueEqual(result.getCount(), 1, "one item per craft " + holder.id());
+                counts.merge(result.getItem(), 1, Integer::sum);
+            }
+        }
+        for (Item item : equipment) {
+            helper.assertValueEqual(counts.get(item), 1, "recipes for " + BuiltInRegistries.ITEM.getKey(item));
+        }
+        helper.succeed();
+    }
+
+    /** Shaped grids are covered above; an equipment shapeless recipe must not share its ingredient multiset. */
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE)
+    public void equipmentShapelessRecipesHaveUniqueIngredientSets(GameTestHelper helper) {
+        var level = helper.getLevel();
+        Set<Item> equipment = Set.of(EquipmentRegistry.HEALTHSHOT, EquipmentRegistry.C4, EquipmentRegistry.DEFUSE_KIT);
+        Map<String, List<ResourceLocation>> byIngredients = new HashMap<>();
+        List<String> equipmentKeys = new ArrayList<>();
+        for (var holder : level.getServer().getRecipeManager().getRecipes()) {
+            if (!(holder.value() instanceof ShapelessRecipe shapeless)) {
+                continue;
+            }
+            String key = shapeless.getIngredients().stream().map(RecipeGameTests::ingredient).sorted().toList().toString();
+            byIngredients.computeIfAbsent(key, k -> new ArrayList<>()).add(holder.id());
+            if (equipment.contains(shapeless.getResultItem(level.registryAccess()).getItem())) {
+                equipmentKeys.add(key);
+            }
+        }
+        for (String key : equipmentKeys) {
+            helper.assertValueEqual(byIngredients.get(key).size(), 1,
+                    "identical shapeless ingredients: " + byIngredients.get(key));
+        }
+        helper.succeed();
+    }
+
+    private static String ingredient(Ingredient ingredient) {
+        return Arrays.stream(ingredient.getItems())
+                .map(stack -> BuiltInRegistries.ITEM.getKey(stack.getItem()).toString())
+                .sorted().distinct().toList().toString();
     }
 
     private static String grid(ShapedRecipe recipe, boolean mirrored) {

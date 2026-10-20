@@ -6,6 +6,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.csmc.CsmcMod;
+import dev.csmc.client.thirdperson.guns.TimedGunCue;
 import dev.csmc.data.CacheManifest;
 import dev.csmc.data.CachePaths;
 import dev.csmc.data.MeshSets;
@@ -340,6 +341,18 @@ public final class CachedGunRendering implements ClientModInitializer {
             EntityPlayback playback = ENTITY_PLAYBACK.get(entityId);
             if (playback != null && action.equals(playback.playback.action)) ENTITY_PLAYBACK.remove(entityId);
         }
+    }
+
+    /** Read-only cue shared with procedural third-person poses; never changes viewmodel playback. */
+    public static TimedGunCue thirdPersonCue(int entityId, ResourceLocation weapon) {
+        var player = Minecraft.getInstance().player;
+        if (player != null && entityId == player.getId()) {
+            return heldPlayback != null && heldPlayback.item instanceof SkinnableWeapon held
+                    && held.weaponId().equals(weapon) && player.getMainHandItem().getItem() == heldPlayback.item
+                    && player.getInventory().selected == heldPlayback.slot ? heldPlayback.playback : null;
+        }
+        EntityPlayback remote = ENTITY_PLAYBACK.get(entityId);
+        return remote != null && remote.weapon.equals(weapon) ? remote.playback : null;
     }
 
     public static void inspectEvent(dev.csmc.network.GunInspectPayload event) {
@@ -679,7 +692,7 @@ public final class CachedGunRendering implements ClientModInitializer {
 
     /** One weapon action; also the viewmodel cue (see {@link ViewmodelCue}): magazine -1 / rounds 0 when unknown. */
     private record Playback(String action, long started, float duration, int magazine, int rounds)
-            implements ViewmodelCue { }
+            implements TimedGunCue { }
 
     private record EntityPlayback(ResourceLocation weapon, Playback playback) { }
 

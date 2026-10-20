@@ -4,7 +4,8 @@
   "package": "dev.csmc.client.thirdperson.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
-    "HumanoidModelPoseMixin"
+    "HumanoidModelPoseMixin",
+    "GunHeldItemPoseMixin"
   ],
   "injectors": {
     "defaultRequire": 1

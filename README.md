@@ -50,8 +50,8 @@ See [docs/gameplay.md](docs/gameplay.md) for controls and details.
 
 CSMC does not bundle Valve-exported models, textures or sounds. Repository screenshots depict rendered Minecraft
 and Valve content. Each player exports models, textures, sounds and data from their **own** Counter-Strike 2 install
-with the bundled tool (`tools/export-cs2-assets`) into `~/.csmc/cache`. Exported files are not committed or distributed
-with CSMC. When the cache is absent, CSMC falls back to vanilla placeholder items and sounds.
+with the bundled tool (`tools/export-cs2-assets`) into `~/.csmc/cache`, for personal use only. Exported files are not
+committed or distributed with CSMC. When the cache is absent, CSMC falls back to vanilla placeholder items and sounds.
 
 The Workshop 1v1 arena's geometry is derived from the GPL-2.0 `am_grass2` map source; its license text and attribution
 are in [`tools/licenses/am_grass2-GPL-2.0.txt`](tools/licenses/am_grass2-GPL-2.0.txt).

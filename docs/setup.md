@@ -493,6 +493,51 @@ This mode writes only `models/gloves/`, `skins/<glove_id>/`, glove kit entries i
 - **Index:** glove kits are added to `skins/index.json` `kits` like weapon kits (`paint_kit`, `name`, localized `display_name`, `rarity`, `wear_min`/`wear_max`, `weapons`, `available_weapons`), plus `kind:"glove"` and `glove_textures:{color:"color.png", normal:"normal.png"}`. A later `--skins` run keeps these entries.
 - **`gloves.<glove_id>` record:** `status` (`ok` once the mesh validates), `file`, `model_source`, `item_defindex`, `meshes.viewmodel` (same shape as an `arms` part mesh: `node, role:"arms_gloves", skeleton_root, joints, matched_joints, unmatched_joints, joint_anchors, materials`), `glove_materials`, `bare_arm_materials`, `finishes` (available paint kit ids), `finish_count`, `missing_finishes` (`{paint_kit: [missing inputs]}`), `missing_chunks`, `errors`. The exit code is 0 when all 8 meshes are `ok`.
 
+## Equipment export (`--equipment`)
+
+```sh
+tools/export-cs2-assets --equipment                # healthshot, c4 and defuse_kit
+tools/export-cs2-assets --equipment --weapons c4   # subset of the three
+tools/export-cs2-assets --icons                    # afterward, as a separate run (needs numpy and Pillow)
+```
+
+`--equipment` is an exclusive mode: combining it with `--grenades`, `--knives`, `--arms`, `--gun-clips`, `--gloves`, `--icons` or `--skins` is an error. Run `--icons` afterward so the HUD icons include these records. `defuse_kit` uses CS2's `defuser` icon (alias in `tools/cs2_icons.py`).
+
+Cache layout under the cache root:
+
+| Path | Contents |
+|---|---|
+| `models/<id>/<id>.gltf` | World model for `healthshot`, `c4` and `defuse_kit`. |
+| `models/<id>/clips/<clip>.gltf` | Viewmodel clips. `healthshot`: `draw_healthshot`, `idle_healthshot`, `inject_healthshot`. `c4`: `draw_c4`, `idle_c4`, `lookat01_c4`, `lookat02_c4`, `lookat03_c4`, `plant_c4`. `defuse_kit` has none. |
+| `sounds/<id>/manifest.json` | Action to sound-file map. Actions: `healthshot` → `draw`, `prepare`, `inject`, `success`; `c4` → `draw`, `plant`, `beep`, `initiate`, `disarm_start`, `disarm_finish`, `explode`; `defuse_kit` → `equip`, from a direct owned sample. Event names are in `tools/cs2_equipment.py`. |
+| `manifest.json` → `weapons.<id>` | Equipment record, below. |
+| `manifest.json` → `record_sources.<id>` | Input fingerprint for that record. |
+
+**Record fields** on `weapons.<id>`:
+
+| Key | Contents |
+|---|---|
+| `kind` | `"equipment"`. |
+| `equipment_schema` | `1` for records written by this mode. |
+| `status`, `errors` | `status` is `ok` or `failed`. A failed clip adds `viewmodel clip <name>: <reason>` to `errors`. |
+| `models.world` | World model file and clips, as for firearms. |
+| `viewmodel_animations` | Action → clip name. `healthshot`: `draw`, `idle`, `use` (`inject_healthshot`). `c4`: `draw`, `idle`, `inspect` (`lookat01_c4`), `inspect_alt` (`lookat02_c4`), `inspect_alt2` (`lookat03_c4`), `use` (`plant_c4`). `defuse_kit`: `{}`. |
+| `viewmodel_clips.<clip>` | `{file, animation, source, duration_seconds}`. `file` is cache-relative (`models/<id>/clips/<clip>.gltf`); `animation` is the glTF animation name; `source` is the VPK path of the `.vnmclip_c`; `duration_seconds` is the clip length. |
+| `viewmodel_markers.<clip>` | Array of `{type, name, time_seconds, duration_seconds, normalized_time, normalized_duration, fields, compiled_event}`, one per compiled event. |
+| `viewmodel_note` | Shared-skeleton note, or the passive-equipment note for `defuse_kit`. |
+| `worldmodel_animations` | `c4` only: `{"planted": "planted"}` when the world model has a `planted` clip, else `{}`. |
+| `sounds_manifest` | Path to `sounds/<id>/manifest.json`. |
+
+**Durations and markers.** Every `duration_seconds` comes from the compiled clip's `m_flDuration` (`--block DATA`), not from glTF accessor maxima: glTF optimization reduces constant idle channels to zero, so a glTF-derived idle length would be wrong. Marker `normalized_time` and `normalized_duration` are the compiled fractions; `time_seconds` and `duration_seconds` are those fractions multiplied by the clip's `m_flDuration`. They are not authoring frame positions. `fields` keeps every authored field and `compiled_event` keeps the event text.
+
+Observed durations: `draw_healthshot` 1.0 s, `idle_healthshot` 6.6667 s, `inject_healthshot` 1.9 s; `draw_c4` 1.2333 s, `idle_c4` 1.0 s, `lookat01_c4` and `lookat02_c4` 4.1 s, `lookat03_c4` 3.8667 s, `plant_c4` 4.0 s. The C4 plant clip is 4.0 s in the cache; the server's 3 s plant timing is a Minecraft adaptation, and the client scales the clip to it. Rounding of marker fractions gives the prepare marker at 0.133332 s and the inject (Thud) marker at 0.666666 s in `inject_healthshot`, not exact repeating thirds.
+
+**Passive kit.** `defuse_kit` is a world model only. It has no `viewmodel_clips` or `viewmodel_markers`, and no first-person clips are invented for it.
+
+**Run semantics.** An equipment run writes only the selected `weapons.<id>` records and their `record_sources`; other weapon records and top-level keys (including `last_run`) are preserved.
+
+**Not exported.** Shield, bump mine, tablet, fists, melee tools, snowball, tagrenade, repulsor and rockets. The owned package lacks complete recovered sets for these, so they are excluded rather than approximated.
+
 ## Weapon HUD icons (`--icons`)
 
 ```sh

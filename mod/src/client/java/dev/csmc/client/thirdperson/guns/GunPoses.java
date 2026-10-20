@@ -8,6 +8,7 @@ import dev.csmc.data.CachePaths;
 import dev.csmc.data.Cs2WeaponImporter;
 import dev.csmc.data.WeaponData;
 import dev.csmc.item.GunItem;
+import dev.csmc.thirdperson.guns.GunPoseMath;
 import dev.csmc.viewmodel.ViewmodelCue;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.io.IOException;
@@ -50,7 +51,15 @@ public final class GunPoses {
     public static void synchronize(AbstractClientPlayer player) {
         int entity = player.getId();
         if (!(player.getMainHandItem().getItem() instanceof GunItem gun)) {
-            if (OBSERVED.remove(entity) != null) ActionTimeline.start(entity, ActionTimeline.Action.NONE, 0, 0, 0);
+            if (OBSERVED.remove(entity) != null) {
+                ActionTimeline.Entry current = ActionTimeline.current(entity);
+                if (current != null && (current.action() == ActionTimeline.Action.FIRE
+                        || current.action() == ActionTimeline.Action.RELOAD
+                        || current.action() == ActionTimeline.Action.DRAW
+                        || current.action() == ActionTimeline.Action.INSPECT)) {
+                    ActionTimeline.start(entity, ActionTimeline.Action.NONE, 0, 0, 0);
+                }
+            }
             return;
         }
         ViewmodelCue cue = CachedGunRendering.thirdPersonCue(entity, gun.weaponId());
@@ -65,7 +74,7 @@ public final class GunPoses {
         old.slot = slot;
         old.cue = cue;
         String id = gun.weaponId().getPath();
-        GunPoseProvider.Grip grip = GunPoseProvider.grip(id);
+        GunPoseMath.Grip grip = GunPoseMath.grip(id);
         WeaponData timing = TIMINGS.get(id);
         double cycle = timing == null ? grip.cycle : timing.activeCycleTimeS(ActionTimeline.scopeLevel(entity) > 0);
         double deploy = timing == null ? 1 : timing.deployTimeS();
@@ -74,20 +83,15 @@ public final class GunPoses {
 
     /** A removed reload/inspect cue means NONE immediately, not a timer running on after cancellation. */
     static void update(int entity, ViewmodelCue cue, double now, double cycle, double deploy) {
-        ActionTimeline.Action action = cue == null ? ActionTimeline.Action.NONE : switch (cue.action()) {
-            case "fire" -> ActionTimeline.Action.FIRE;
-            case "reload" -> ActionTimeline.Action.RELOAD;
-            case "draw" -> ActionTimeline.Action.DRAW;
-            case "inspect" -> ActionTimeline.Action.INSPECT;
-            default -> ActionTimeline.Action.NONE;
+        GunPoseMath.Action selected = GunPoseMath.action(cue == null ? null : cue.action());
+        ActionTimeline.Action action = switch (selected) {
+            case FIRE -> ActionTimeline.Action.FIRE;
+            case RELOAD -> ActionTimeline.Action.RELOAD;
+            case DRAW -> ActionTimeline.Action.DRAW;
+            case INSPECT -> ActionTimeline.Action.INSPECT;
+            case NONE -> ActionTimeline.Action.NONE;
         };
-        double duration = switch (action) {
-            case FIRE -> cycle;
-            case DRAW -> deploy;
-            case INSPECT -> 2.5;
-            case RELOAD -> cue.duration();
-            default -> 0;
-        };
+        double duration = GunPoseMath.duration(selected, cue == null ? 0 : cue.duration(), cycle, deploy);
         ActionTimeline.start(entity, action, now, duration, cue == null ? 0 : cue.rounds());
     }
 

@@ -41,8 +41,6 @@ loom {
     }
 }
 
-sourceSets { test { compileClasspath += client.output; runtimeClasspath += client.output } }
-
 repositories { mavenCentral() }
 dependencies {
     minecraft "com.mojang:minecraft:${project.minecraft_version}"

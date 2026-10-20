@@ -35,6 +35,8 @@ public final class ScopeTracker {
         EntityTrackingEvents.START_TRACKING.register((entity, tracker) -> {
             if (entity instanceof ServerPlayer actor) PENDING.add(new ServerPlayer[]{tracker, actor});
         });
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+                PENDING.add(new ServerPlayer[]{handler.player, handler.player}));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> LEVELS.forget(handler.player.getUUID()));
         ServerLifecycleEvents.SERVER_STARTING.register(server -> reset());
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> reset());
@@ -56,7 +58,8 @@ public final class ScopeTracker {
         for (ServerPlayer[] pair : PENDING) {
             ServerPlayer tracker = pair[0];
             ServerPlayer actor = pair[1];
-            if (!tracker.hasDisconnected() && !actor.isRemoved() && PlayerLookup.tracking(actor).contains(tracker)) {
+            if (!tracker.hasDisconnected() && !actor.isRemoved()
+                    && (tracker == actor || PlayerLookup.tracking(actor).contains(tracker))) {
                 send(tracker, actor, GunSystem.scopeLevel(actor));
             }
         }

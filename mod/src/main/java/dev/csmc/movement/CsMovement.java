@@ -56,6 +56,14 @@ public final class CsMovement implements ModInitializer {
 
     /** Last state sent to each player; a missing entry forces the next sync to send. Server thread only. */
     private static final Map<UUID, MovementStatePayload> SENT = new HashMap<>();
+    /**
+     * Prefix of an entity tag that overrides the world's {@code csmcMovement} for one player, for example
+     * {@code csmc_movement_bhop}; the suffix is a {@link MovementMode} name ({@code off}, {@code competitive},
+     * {@code bhop}, {@code surf}). Datapacks use it to give lobbies and arenas different movement. Unknown suffixes
+     * are ignored; with several valid tags, the first in {@link MovementMode} order wins.
+     */
+    public static final String OVERRIDE_TAG_PREFIX = "csmc_movement_";
+    private static final MovementMode[] MODES = MovementMode.values();
 
     @Nullable
     private static volatile CsMovementParams clientParams;
@@ -80,13 +88,25 @@ public final class CsMovement implements ModInitializer {
         return level.getGameRules().getRule(RULE).get();
     }
 
+    /** The mode for {@code player} on the server: an {@link #OVERRIDE_TAG_PREFIX} tag if present, else the world's. */
+    public static MovementMode mode(Player player) {
+        var tags = player.getTags();
+        if (!tags.isEmpty()) {
+            for (MovementMode mode : MODES) {
+                if (tags.contains(OVERRIDE_TAG_PREFIX + mode)) return mode;
+            }
+        }
+        return mode(player.level());
+    }
+
     /**
      * Movement variables in effect for {@code player}, or null when CS movement is off. On the server this is the
-     * gamerule of the player's world; on the client it is the last {@link MovementStatePayload} received.
+     * player's override tag or the gamerule of the player's world; on the client it is the last
+     * {@link MovementStatePayload} received.
      */
     @Nullable
     public static CsMovementParams params(Player player) {
-        return player.level().isClientSide ? clientParams : mode(player.level()).params();
+        return player.level().isClientSide ? clientParams : mode(player).params();
     }
 
     /** Whether CS movement rules apply to {@code player} (see {@link #params}). */

@@ -82,6 +82,37 @@ public final class MovementGameTests implements FabricGameTest {
     }
 
     @GameTest(template = FabricGameTest.EMPTY_STRUCTURE)
+    public void playerTagOverridesTheWorldMode(GameTestHelper helper) {
+        ServerPlayer player = player(helper, new Vec3(0.5, 2.0, 0.5));
+        EnumRule<MovementMode> rule = rule(player);
+        CsMovementParams bhop;
+        CsMovementParams competitive;
+        CsMovementParams off;
+        CsMovementParams fallback;
+        try {
+            rule.set(MovementMode.COMPETITIVE, player.server);
+            player.addTag(CsMovement.OVERRIDE_TAG_PREFIX + "bhop");
+            bhop = CsMovement.params(player);
+            player.removeTag(CsMovement.OVERRIDE_TAG_PREFIX + "bhop");
+            player.addTag(CsMovement.OVERRIDE_TAG_PREFIX + "off");
+            off = CsMovement.params(player);
+            player.removeTag(CsMovement.OVERRIDE_TAG_PREFIX + "off");
+            player.addTag(CsMovement.OVERRIDE_TAG_PREFIX + "nonsense");
+            fallback = CsMovement.params(player);
+            player.removeTag(CsMovement.OVERRIDE_TAG_PREFIX + "nonsense");
+            competitive = CsMovement.params(player);
+        } finally {
+            rule.set(MovementMode.OFF, player.server);
+        }
+        helper.assertValueEqual(bhop, CsMovementParams.BHOP, "bhop tag overrides the competitive world");
+        helper.assertTrue(off == null, "off tag disables CS movement for that player");
+        helper.assertValueEqual(fallback, CsMovementParams.COMPETITIVE, "unknown tag value falls back to the gamerule");
+        helper.assertValueEqual(competitive, CsMovementParams.COMPETITIVE, "no tag uses the gamerule");
+        remove(player);
+        helper.succeed();
+    }
+
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE)
     public void heldMaxSpeedFollowsMainHandItem(GameTestHelper helper) {
         ServerPlayer player = player(helper, new Vec3(0.5, 2.0, 0.5));
         player.getInventory().selected = 0;

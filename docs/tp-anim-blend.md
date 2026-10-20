@@ -14,8 +14,8 @@ Vanilla animation continues to run each frame, including while a pose fades out.
 
 Every provider receives the same small upper-body layer. Grounded arms get opposing walk bob proportional to clamped vanilla limb swing amount. Airborne players suppress that bob and raise their arms slightly, with a bounded additional offset based on received vertical position change (rather than remote delta movement). Landing adds a 180 ms damped settle. Crouching adds a small lowering compensation to the arms while retaining vanilla's crouched body lean. Legs and body pitch are never written: vanilla walking, crouching, jumping, and sprint leg animation remain intact.
 
-`MovementLayer.apply(PoseContext, PlayerPose)` is the shared entry point. `applyOffsets(...)` exposes the same pure movement curve for previews and numeric tests. These curves do not alter action timing, server state, or gameplay.
+The client `MovementLayer.apply(PoseContext, PoseFrame)` is the shared entry point. Main-source `dev.csmc.thirdperson.blend.MovementLayer.applyOffsets(...)` exposes the same pure movement curve for previews and numeric tests; `PoseFrame` is a client-independent mutable value carrier. The frozen provider `PlayerPose` is copied once into reusable scratch storage at the adapter boundary. These curves do not alter action timing, server state, or gameplay.
 
 ## Behavioural tests
 
-Client-class JUnit tests cover spring convergence, bounded endpoints, entity isolation, target replacement and cancellation, vanilla seeding, lifecycle clearing, timestamp handling, walk amount bounds, airborne speed response, crouch compensation, and landing decay. They use synthetic `PlayerPose` values, not a production fallback provider.
+Main-source JUnit tests cover spring convergence, bounded endpoints, entity isolation, target replacement and cancellation, vanilla seeding, lifecycle clearing, timestamp handling, walk amount bounds, airborne speed response, crouch compensation, and landing decay. They use synthetic `PoseFrame` values, not a production fallback provider; no client classpath change is required.

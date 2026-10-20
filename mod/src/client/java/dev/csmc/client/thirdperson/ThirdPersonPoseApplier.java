@@ -1,7 +1,8 @@
 package dev.csmc.client.thirdperson;
 
 import dev.csmc.client.thirdperson.blend.MovementLayer;
-import dev.csmc.client.thirdperson.blend.PoseSmoother;
+import dev.csmc.thirdperson.blend.PoseSmoother;
+import dev.csmc.thirdperson.blend.PoseFrame;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -11,8 +12,9 @@ import net.minecraft.world.entity.LivingEntity;
 /** Builds the {@link PoseContext}, resolves a provider and blends its pose onto the vanilla-posed model. */
 public final class ThirdPersonPoseApplier {
     private static final PlayerPose POSE = new PlayerPose();
-    private static final PlayerPose VANILLA = new PlayerPose();
-    private static final PlayerPose SMOOTHED = new PlayerPose();
+    private static final PoseFrame TARGET = new PoseFrame();
+    private static final PoseFrame VANILLA = new PoseFrame();
+    private static final PoseFrame SMOOTHED = new PoseFrame();
     private static final PoseSmoother SMOOTHER = new PoseSmoother();
 
     private ThirdPersonPoseApplier() {}
@@ -38,11 +40,12 @@ public final class ThirdPersonPoseApplier {
                 model.head.xRot, !player.onGround() && !player.isPassenger(), player.isCrouching(),
                 Math.sqrt(dx * dx + dz * dz), limbSwing, limbSwingAmount);
         ThirdPersonPoses.resolve(context, POSE);
-        MovementLayer.apply(context, POSE);
+        captureTarget();
+        MovementLayer.apply(context, TARGET);
         boolean rightHanded = player.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT;
         captureVanilla(rightHanded ? model.rightArm : model.leftArm,
                 rightHanded ? model.leftArm : model.rightArm, rightHanded);
-        SMOOTHER.smooth(player.getId(), context.nowSeconds(), POSE, VANILLA, SMOOTHED);
+        SMOOTHER.smooth(player.getId(), context.nowSeconds(), TARGET, VANILLA, SMOOTHED);
         blend(rightHanded ? model.rightArm : model.leftArm, SMOOTHED.rightArmX,
                 rightHanded ? SMOOTHED.rightArmY : -SMOOTHED.rightArmY,
                 rightHanded ? SMOOTHED.rightArmZ : -SMOOTHED.rightArmZ, SMOOTHED.rightArmWeight);
@@ -61,6 +64,19 @@ public final class ThirdPersonPoseApplier {
     public static void clear() {
         SMOOTHER.clear();
         MovementLayer.clear();
+    }
+
+    private static void captureTarget() {
+        TARGET.rightArmX = POSE.rightArmX;
+        TARGET.rightArmY = POSE.rightArmY;
+        TARGET.rightArmZ = POSE.rightArmZ;
+        TARGET.leftArmX = POSE.leftArmX;
+        TARGET.leftArmY = POSE.leftArmY;
+        TARGET.leftArmZ = POSE.leftArmZ;
+        TARGET.rightArmWeight = POSE.rightArmWeight;
+        TARGET.leftArmWeight = POSE.leftArmWeight;
+        TARGET.bodyYOffset = POSE.bodyYOffset;
+        TARGET.headXOffset = POSE.headXOffset;
     }
 
     private static void captureVanilla(net.minecraft.client.model.geom.ModelPart main,

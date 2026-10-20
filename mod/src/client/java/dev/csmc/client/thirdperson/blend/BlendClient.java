@@ -11,5 +11,6 @@ public final class BlendClient {
     public static void initialize() {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(ThirdPersonPoseApplier::clear));
         ClientEntityEvents.ENTITY_UNLOAD.register((entity, level) -> ThirdPersonPoseApplier.forget(entity.getId()));
+        dev.csmc.client.thirdperson.dev.ThirdPersonDevHarness.initialize();
     }
 }

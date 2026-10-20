@@ -87,6 +87,7 @@ The hub box is forceloaded.
 - All three packs installed in the stated order with no command errors in the console; `/function csmc_hub:setup` printed the pinned gamerule values.
 - Both portal plates and both return plates were walked onto with a real client; spawn was at the hub.
 - Policing, observed in the console: a non-admin set to survival was back in adventure within the second; a player teleported to 1000 150 1000 and another to y 20 were returned to the hub spawn; a player in the hub and in both lobbies had resistance V (amplifier 4) and lost no health to `damage 5 csmc:bullet`, while the same damage in the Workshop map and the PvE arena took 5 health; a stone dropped in the hub vanished while one in the Workshop lobby stayed; an unflagged villager gained all four flags and the hub tag within seconds; a player with `csmc_admin` stayed in creative and was not moved.
+- Movement tags, via `data get entity <player> Tags`: exactly `csmc_movement_bhop` in the hub and in both lobbies, exactly `csmc_movement_competitive` inside the PvE arena and the Workshop map, and `csmc_movement_off` plus `csmc_movement_surf` added by hand were removed again within seconds. The client-side effect of the tag was not measured (the `[csmc move]` dev log was not enabled).
 - Not exercised: real gun and grenade fire at terrain. That adventure shooters are refused is asserted by `BlockDamageGameTests` (adventure cover is `FORBIDDEN` for a trace and `DENIED` for direct damage); it was not re-run here.
 
 ## Things to know

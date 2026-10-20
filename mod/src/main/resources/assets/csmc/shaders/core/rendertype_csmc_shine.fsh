@@ -81,12 +81,14 @@ void main() {
     float roughness = mask.r;
     float metalness = mask.g;
     float pearl = 0.0;
+    float paint = 0.0;
     if (ShineParams.w >= 0.0) {
         // Skinned: paint covers the weapon except where wear bites through on exposed edges (CS2 wear shape).
         float bare = smoothstep(0.58, 0.68, mask.b * (1.0 + 6.0 * ShineParams.w) * 0.7);
         roughness = mix(ShineParams.x * (0.75 + 0.5 * mask.r), mask.r, bare);
         metalness = mix(ShineParams.y, mask.g, bare);
         pearl = ShineParams.z * (1.0 - bare);
+        paint = 1.0 - bare;
     }
     roughness = clamp(roughness, 0.06, 1.0);
 
@@ -100,7 +102,7 @@ void main() {
     vec3 albedo = texel.rgb * rawColor.rgb;
     if (pearl > 0.0) {
         // Doppler/Fade candy coats: hue swings with the view angle, so it moves as the weapon turns.
-        float angle = pearl * ((1.0 - nDotV) * 5.0 + dot(n, sun) * 1.5);
+        float angle = pearl * ((1.0 - nDotV) * 3.0 + dot(n, sun) * 1.0);
         albedo = hueRotate(albedo, angle);
         color.rgb = hueRotate(color.rgb, angle);
     }
@@ -111,11 +113,22 @@ void main() {
     vec3 r = reflect(-v, n);
     vec3 fresnel = f0 + (max(vec3(1.0 - roughness), f0) - f0) * pow(1.0 - nDotV, 5.0);
     vec3 reflection = environment(r, sun, roughness) * fresnel * mix(1.0, 0.35, roughness * roughness);
+    // Painted finishes carry a thin lacquer over non-metal paint: a sharper dielectric lobe and sky glint.
+    float lacquer = paint * (1.0 - metalness) * 0.6;
+    if (lacquer > 0.0) {
+        float coatRoughness = max(roughness * 0.45, 0.08);
+        float coatAlpha = coatRoughness * coatRoughness;
+        light += lacquer * (3.0 * specular(n, v, sun, vec3(0.04), coatAlpha)
+                + 0.8 * specular(n, v, normalize(viewLight1), vec3(0.04), coatAlpha));
+        reflection += lacquer * environment(r, sun, coatRoughness) * (0.04 + 0.96 * pow(1.0 - nDotV, 5.0));
+    }
 
     // Metals have almost no diffuse body colour; keep some so vanilla shading still reads.
     color.rgb *= 1.0 - metalness * 0.7;
     color.rgb += (light + reflection) * ColorModulator.rgb;
     color.rgb = mix(overlayColor.rgb, color.rgb, overlayColor.a);
+    // Never brighter than a white matte surface under the same light: highlights cannot glow in the dark.
+    color.rgb = min(color.rgb, vec3(1.0));
     color *= lightMapColor;
     fragColor = linear_fog(color, vertexDistance, FogStart, FogEnd, FogColor);
 }

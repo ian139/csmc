@@ -10,12 +10,20 @@ import dev.csmc.data.WeaponRole;
  *
  * <p>Per hit it reproduces the server pipeline: range falloff {@code rangeModifier^(units/500)}, hit-group
  * multiplier (head = weapon multiplier, body = chest 1.0), {@link ArmorModel#healthDamage} for a covering
- * unbroken piece, then {@link Ballistics#CS_TO_MC_HEALTH}. Accuracy is the expected share of pellets inside
- * an aim circle, from the same two-disc spread as {@code Ballistics.applySpread} with standing stance
- * inaccuracy plus the fire penalty that decays over the weapon's recovery time. Recoil is assumed to be
- * compensated by the player. Shots are fired every 1..{@link #CADENCE_STEPS} cycle times, whichever kills
- * fastest; an empty magazine adds its reload. The kill time is when the cumulative expected hits reach the
- * hits needed.
+ * unbroken piece, then {@link Ballistics#CS_TO_MC_HEALTH}. Each pellet lands inside an aim circle with the
+ * probability given by the two-disc spread of {@code Ballistics.applySpread}, standing still, stand inaccuracy
+ * plus the accumulated fire penalty. Recoil is assumed to be compensated by the player.
+ *
+ * <p>Firing follows the server tick by tick ({@code GunSystem.tick}, {@code ShooterState}, {@code Ballistics.fire}):
+ * a shot needs {@code tick + 1e-6 >= nextShot}; firing advances {@code nextShot} by
+ * {@code max(1, cycle × 20)} fractional ticks, re-anchored to the current tick when more than one tick late. The
+ * fire penalty decays every tick with the recovery time of the current spray index, also during reloads; the
+ * spray index restarts after more than {@code ceil(cycle × 20) + 4} quiet ticks. An emptied magazine starts its
+ * reload on the next tick (the reload request arrives after the firing tick) and finishes after
+ * {@code max(1, ceil(reload × 20))} ticks; the cooldown runs concurrently, so the next shot is at the later of the
+ * two. The shooter waits at least 0..{@link #TAP_DELAYS} ticks between shots, whichever kills soonest (spray up
+ * close, tap far). TTK is the expected first-passage time: shot outcomes are random, and the kill happens at the
+ * first shot whose cumulative hits reach the hits needed (first shot at t = 0).
  */
 public final class BalanceModel {
     private BalanceModel() {}
@@ -63,20 +71,28 @@ public final class BalanceModel {
     /** Aim-circle radii in blocks: a torso (0.6 × 0.68 box) and the head group of a 1.8-block humanoid. */
     public static final double BODY_RADIUS = 0.3;
     public static final double HEAD_RADIUS = 0.25;
-    /** Slowest tap cadence considered, in cycle times. */
-    public static final int CADENCE_STEPS = 8;
+    /** Minimum ticks between shots a skilled shooter may choose (0 = as fast as the weapon allows). */
+    static final int[] TAP_DELAYS = {0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 30};
     /** Netherite sword: 8 damage at 1.6 attacks per second, no criticals or sweep. */
     public static final double NETHERITE_SWORD_DAMAGE = 8.0;
     public static final double NETHERITE_SWORD_INTERVAL_S = 1.0 / 1.6;
     /** Give up after this many shots (≈ a full stack of ammunition per kill). */
     public static final int MAX_SHOTS = 300;
+    /** Survival probability after {@link #MAX_SHOTS} above which the kill counts as impossible. */
+    static final double MAX_SURVIVAL = 0.01;
+    static final double TICK_S = 0.05;
+    /** {@code Ballistics.SHOT_RESET_GRACE_TICKS}. */
+    static final int SHOT_RESET_GRACE_TICKS = 4;
 
-    /** Expected outcome of one weapon against one target. */
-    public record Result(double hitsNeeded, int shots, double ttkS, double healthPerHit) {
+    /** Expected outcome of one weapon against one target; {@code shots} and {@code ttkS} are expectations. */
+    public record Result(double hitsNeeded, double shots, double ttkS, double healthPerHit) {
         public boolean killable() {
             return Double.isFinite(ttkS);
         }
     }
+
+    /** One simulated shot: game tick, spray index and total inaccuracy (stance + penalty). */
+    record Shot(long tick, int sprayIndex, double inaccuracy) {}
 
     /** Seconds for a netherite sword to kill {@code health} (first swing at t = 0). */
     public static double swordTtk(double health) {
@@ -106,14 +122,11 @@ public final class BalanceModel {
         return weapon.zoom().enabled() && band != Band.CLOSE;
     }
 
-    /**
-     * Best expected result over firing cadences of 1..{@link #CADENCE_STEPS} cycle times: a skilled player
-     * sprays up close and taps at range so the fire penalty can recover.
-     */
+    /** Best expected result over the {@link #TAP_DELAYS} cadences. */
     public static Result evaluate(WeaponData weapon, Target target, Zone zone, Band band) {
         Result best = null;
-        for (int step = 1; step <= CADENCE_STEPS; step++) {
-            Result result = evaluate(weapon, target, zone, band, step);
+        for (int delay : TAP_DELAYS) {
+            Result result = evaluate(weapon, target, zone, band, delay, null);
             if (best == null || result.ttkS() < best.ttkS()) {
                 best = result;
             }
@@ -121,39 +134,120 @@ public final class BalanceModel {
         return best;
     }
 
-    /** Expected result when firing every {@code cadenceSteps} cycle times. */
-    static Result evaluate(WeaponData weapon, Target target, Zone zone, Band band, int cadenceSteps) {
+    /**
+     * Expected result when waiting at least {@code tapDelayTicks} between shots; when {@code trace} is non-null
+     * it receives every simulated shot.
+     */
+    static Result evaluate(WeaponData weapon, Target target, Zone zone, Band band, int tapDelayTicks,
+            java.util.List<Shot> trace) {
         double perHit = healthPerHit(weapon, target, zone, band.blocks);
         if (!(perHit > 0.0)) {
             return new Result(Double.POSITIVE_INFINITY, 0, Double.POSITIVE_INFINITY, 0.0);
         }
-        double hitsNeeded = Math.ceil(target.health / perHit - 1e-9);
+        int hitsNeeded = (int) Math.ceil(target.health / perHit - 1e-9);
         boolean scoped = scoped(weapon, band);
-        double interval = weapon.activeCycleTimeS(scoped) * cadenceSteps;
+        double cycleS = weapon.activeCycleTimeS(scoped);
+        double cycleTicks = Math.max(1.0, cycleS * 20.0);
+        long quietTicks = (long) Math.ceil(cycleS * 20.0) + SHOT_RESET_GRACE_TICKS;
+        long reloadTicks = Math.max(1, (long) Math.ceil(weapon.reloadTimeS() * 20));
         double stand = weapon.activeInaccuracy(scoped).stand();
         double fire = weapon.activeInaccuracy(scoped).fire();
         double spread = weapon.activeSpreadBase(scoped);
         double radius = (zone == Zone.HEAD ? HEAD_RADIUS : BODY_RADIUS) / band.blocks;
+        int pellets = weapon.pellets();
+
+        // alive[k]: probability the target is alive with k hits taken.
+        double[] alive = new double[hitsNeeded];
+        alive[0] = 1.0;
+        double survival = 1.0;
+        double expectedTtk = 0.0;
+        double expectedShots = 0.0;
+        double nextShot = 0.0;
+        long lastShot = 0;
+        long reloadDone = -1;
+        int magazine = weapon.magazineSize();
+        int spray = 0;
         double penalty = 0.0;
-        double expectedHits = 0.0;
-        double time = 0.0;
-        int inMagazine = weapon.magazineSize();
+        long tick = 0;
         for (int shot = 1; shot <= MAX_SHOTS; shot++) {
-            if (inMagazine == 0) {
-                time += weapon.reloadTimeS();
-                inMagazine = weapon.magazineSize();
-                penalty = 0.0;
+            if (shot > 1) {
+                long ready = Math.max(lastShot + Math.max(1, tapDelayTicks), (long) Math.ceil(nextShot - 1.0e-6));
+                if (magazine == 0) {
+                    ready = Math.max(ready, reloadDone);
+                    magazine = weapon.magazineSize();
+                }
+                tick = ready;
+                double recovery = weapon.recovery().timeS(false, Math.max(1, spray));
+                penalty = recovery > 0.0 ? penalty * Math.exp(-(tick - lastShot) * TICK_S * Math.log(10.0) / recovery)
+                        : 0.0;
+                if (tick - lastShot > quietTicks) {
+                    spray = 0;
+                }
             }
-            expectedHits += weapon.pellets() * HitProbability.of(stand + penalty, spread, radius);
-            inMagazine--;
-            if (expectedHits >= hitsNeeded - 1e-9) {
-                return new Result(hitsNeeded, shot, time, perHit);
+            spray++;
+            double inaccuracy = stand + penalty;
+            if (trace != null) {
+                trace.add(new Shot(tick, spray, inaccuracy));
             }
-            double recovery = weapon.recovery().timeS(false, shot);
-            penalty = (penalty + fire) * (recovery > 0.0 ? Math.exp(-interval * Math.log(10.0) / recovery) : 0.0);
-            time += interval;
+            double p = HitProbability.of(inaccuracy, spread, radius);
+            double killed = advance(alive, pellets, p);
+            expectedTtk += killed * tick * TICK_S;
+            expectedShots += killed * shot;
+            survival -= killed;
+            penalty += fire;
+            if (tick - nextShot > 1.0) {
+                nextShot = tick;
+            }
+            nextShot += cycleTicks;
+            lastShot = tick;
+            if (--magazine == 0) {
+                reloadDone = tick + 1 + reloadTicks;
+            }
+            if (survival < 1.0e-9) {
+                break;
+            }
         }
-        return new Result(hitsNeeded, MAX_SHOTS, Double.POSITIVE_INFINITY, perHit);
+        if (survival > MAX_SURVIVAL) {
+            return new Result(hitsNeeded, MAX_SHOTS, Double.POSITIVE_INFINITY, perHit);
+        }
+        // Negligible tail: charge it the last simulated shot.
+        expectedTtk += Math.max(0.0, survival) * tick * TICK_S;
+        expectedShots += Math.max(0.0, survival) * MAX_SHOTS;
+        return new Result(hitsNeeded, expectedShots, expectedTtk, perHit);
+    }
+
+    /** Applies one shot of {@code pellets} independent pellets hitting with {@code p}; returns the kill probability. */
+    private static double advance(double[] alive, int pellets, double p) {
+        int n = alive.length;
+        double[] binomial = new double[pellets + 1];
+        for (int j = 0; j <= pellets; j++) {
+            binomial[j] = choose(pellets, j) * Math.pow(p, j) * Math.pow(1.0 - p, pellets - j);
+        }
+        double[] next = new double[n];
+        double killed = 0.0;
+        for (int k = 0; k < n; k++) {
+            if (alive[k] == 0.0) {
+                continue;
+            }
+            for (int j = 0; j <= pellets; j++) {
+                double mass = alive[k] * binomial[j];
+                if (k + j >= n) {
+                    killed += mass;
+                } else {
+                    next[k + j] += mass;
+                }
+            }
+        }
+        System.arraycopy(next, 0, alive, 0, n);
+        return killed;
+    }
+
+    private static double choose(int n, int k) {
+        double result = 1.0;
+        for (int i = 1; i <= k; i++) {
+            result = result * (n - k + i) / i;
+        }
+        return result;
     }
 
     /** Expected rounds (shells for shotguns) per kill divided by the recipe yield: crafts per kill. */

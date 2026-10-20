@@ -45,7 +45,7 @@ public final class WeaponLayers {
      * @param vdata the local CS2 export to import; a missing file skips the import layer
      */
     public static Build build(Collection<String> firearmIds, Map<ResourceLocation, JsonElement> files,
-            Map<ResourceLocation, JsonElement> balanceFiles, Path vdata) {
+            Map<ResourceLocation, String> balanceFiles, Path vdata) {
         Map<ResourceLocation, JsonElement> definitions = new LinkedHashMap<>();
         for (String id : firearmIds) {
             definitions.put(id(id), WeaponPlaceholders.create(id));
@@ -73,7 +73,7 @@ public final class WeaponLayers {
     }
 
     /** The last layer: exported vdata never overrides authored balance. Returns the applied ids. */
-    private static Set<ResourceLocation> applyBalance(Map<ResourceLocation, JsonElement> balanceFiles,
+    private static Set<ResourceLocation> applyBalance(Map<ResourceLocation, String> balanceFiles,
             Map<ResourceLocation, WeaponData> parsed, Map<ResourceLocation, JsonObject> sources, List<String> errors) {
         Set<ResourceLocation> applied = new LinkedHashSet<>();
         for (Map.Entry<ResourceLocation, JsonObject> entry : WeaponBalance.parse(balanceFiles, errors).entrySet()) {

@@ -69,6 +69,21 @@ public class BalanceInvariantTest {
         });
     }
 
+    /** Only the AWP one-shots a kevlar body: SSG 08 and M14 need two body hits at every band. */
+    @Test
+    public void onlyTheAwpOneShotsAKevlarBody() {
+        configurations().forEach((config, weapons) -> {
+            for (Band band : Band.values()) {
+                for (String id : List.of("ssg08", "m14")) {
+                    Result r = BalanceModel.evaluate(weapons.get(id), Target.PLAYER_KEVLAR, Zone.BODY, band);
+                    assertTrue(config + ": kevlar body survives " + id + " at " + band, r.hitsNeeded() >= 2.0);
+                }
+                Result awp = BalanceModel.evaluate(weapons.get("awp"), Target.PLAYER_KEVLAR, Zone.BODY, band);
+                assertEquals(config + ": AWP one-shots kevlar at " + band, 1.0, awp.hitsNeeded(), 0.0);
+            }
+        });
+    }
+
     @Test
     public void smgsOutTtkRiflesUpClose() {
         configurations().forEach((config, weapons) -> {

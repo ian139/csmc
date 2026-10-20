@@ -44,13 +44,15 @@ public final class WeaponBalanceGameTests implements FabricGameTest {
         try {
             Map<ResourceLocation, JsonElement> files = Map.of(CsmcMod.id("ak47"),
                     json("{\"damage\": 40, \"magazine_size\": 25, \"cycle_time_s\": 0.1, \"reload_time_s\": 2.4}"));
-            Map<ResourceLocation, JsonElement> balance = new LinkedHashMap<>();
-            balance.put(CsmcMod.id("ak47"), json("{\"_reason\": \"test\", \"damage\": 99, "
-                    + "\"inaccuracy\": {\"stand\": 0.25}, \"scoped\": {\"max_speed\": 120}}"));
-            balance.put(CsmcMod.id("glock"), json("{\"damage\": 50, \"ammo_type\": \"rifle\"}"));
-            balance.put(CsmcMod.id("deagle"), json("{\"damage\": -5}"));
-            balance.put(CsmcMod.id("p250"), json("{\"magazine_size\": 7.5}"));
-            balance.put(CsmcMod.id("no_such_gun"), json("{\"damage\": 5}"));
+            Map<ResourceLocation, String> balance = new LinkedHashMap<>();
+            balance.put(CsmcMod.id("ak47"), "{\"_reason\": \"test\", \"damage\": 99, "
+                    + "\"inaccuracy\": {\"stand\": 0.25}, \"scoped\": {\"max_speed\": 120}}");
+            balance.put(CsmcMod.id("glock"), "{\"damage\": 50, \"ammo_type\": \"rifle\"}");
+            balance.put(CsmcMod.id("deagle"), "{\"damage\": -5}");
+            balance.put(CsmcMod.id("p250"), "{\"magazine_size\": 7.5}");
+            balance.put(CsmcMod.id("no_such_gun"), "{\"damage\": 5}");
+            balance.put(CsmcMod.id("mp9"), "{\"damage\": 99} {\"ammo_type\": \"rifle\"}");
+            balance.put(CsmcMod.id("mp7"), "{\"damage\": 99,");
             WeaponLayers.Build build = WeaponLayers.build(CsmcMod.FIREARM_IDS, files, balance, vdata);
             WeaponLayers.Build unbalanced = WeaponLayers.build(CsmcMod.FIREARM_IDS, files, Map.of(), vdata);
             helper.assertTrue(build.weapons() != null, "build rejected: " + build.errors());
@@ -65,10 +67,15 @@ public final class WeaponBalanceGameTests implements FabricGameTest {
             helper.assertValueEqual(glock.damage(), 31.0, "file with a disallowed field is ignored whole");
             helper.assertValueEqual(build.weapons().get(CsmcMod.id("deagle")).damage(),
                     unbalanced.weapons().get(CsmcMod.id("deagle")).damage(), "invalid value is ignored");
+            for (String id : List.of("mp9", "mp7")) {
+                helper.assertValueEqual(build.weapons().get(CsmcMod.id(id)).damage(),
+                        unbalanced.weapons().get(CsmcMod.id(id)).damage(), id + " malformed JSON is ignored whole");
+            }
             helper.assertValueEqual(build.balanced(), java.util.Set.of(CsmcMod.id("ak47")), "applied overrides");
             List<String> errors = build.balanceErrors();
-            helper.assertValueEqual(errors.size(), 4, "one error per rejected override: " + errors);
-            for (String id : List.of("csmc:glock", "csmc:deagle", "csmc:p250", "csmc:no_such_gun")) {
+            helper.assertValueEqual(errors.size(), 6, "one error per rejected override: " + errors);
+            for (String id : List.of("csmc:glock", "csmc:deagle", "csmc:p250", "csmc:no_such_gun", "csmc:mp9",
+                    "csmc:mp7")) {
                 helper.assertTrue(errors.stream().anyMatch(e -> e.startsWith(id + ": ")), "error for " + id + ": " + errors);
             }
             helper.assertTrue(errors.stream().anyMatch(e -> e.contains("ammo_type")), "names the disallowed field");
@@ -103,7 +110,9 @@ public final class WeaponBalanceGameTests implements FabricGameTest {
         MinecraftServer server = helper.getLevel().getServer();
         Path pack = server.getWorldPath(LevelResource.DATAPACK_DIR).resolve(RELOAD_PACK);
         int before = WeaponRegistry.get(RELOAD_TARGET).penetrationCount();
-        helper.assertTrue(before != 2, "fixture already uses the test value");
+        ResourceLocation malformed = ResourceLocation.fromNamespaceAndPath("csmc-test", "scope_one");
+        int malformedBefore = WeaponRegistry.get(malformed).penetrationCount();
+        helper.assertTrue(before != 2 && malformedBefore != 3, "fixture already uses the test values");
         writePack(pack);
         server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), "reload");
         helper.startSequence()
@@ -111,6 +120,8 @@ public final class WeaponBalanceGameTests implements FabricGameTest {
                         WeaponRegistry.get(RELOAD_TARGET).penetrationCount(), 2, "override after /reload"))
                 .thenExecute(() -> {
                     helper.assertTrue(WeaponRegistry.balanced().contains(RELOAD_TARGET), "reported as applied");
+                    helper.assertValueEqual(WeaponRegistry.get(malformed).penetrationCount(), malformedBefore,
+                            "a file with trailing content is not partially applied");
                     helper.assertTrue(WeaponRegistry.lastBalanceErrors().stream()
                                     .anyMatch(e -> e.startsWith("csmc-test:scope_one: ")),
                             "malformed override reported: " + WeaponRegistry.lastBalanceErrors());
@@ -133,7 +144,8 @@ public final class WeaponBalanceGameTests implements FabricGameTest {
             Files.writeString(pack.resolve("pack.mcmeta"),
                     "{\"pack\": {\"pack_format\": 48, \"description\": \"csmc balance reload test\"}}");
             Files.writeString(dir.resolve("scope_two.json"), "{\"penetration_count\": 2}");
-            Files.writeString(dir.resolve("scope_one.json"), "{\"damage\": \"lots\"}");
+            // Trailing content: vanilla's JSON scanner would apply the first object; the whole file must be rejected.
+            Files.writeString(dir.resolve("scope_one.json"), "{\"penetration_count\": 3} {\"damage\": 1}");
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

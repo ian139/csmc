@@ -89,7 +89,7 @@ final class BalanceReport {
     }
 
     static String cell(Result r) {
-        return r.killable() ? String.format(Locale.ROOT, "%d/%.2f", r.shots(), r.ttkS()) : "–";
+        return r.killable() ? String.format(Locale.ROOT, "%.1f/%.2f", r.shots(), r.ttkS()) : "–";
     }
 
     private static String role(String id) {

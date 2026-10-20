@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import net.fabricmc.fabric.api.resource.IdentifiableResourceReloadListener;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -84,7 +85,7 @@ public final class WeaponRegistry {
      *
      * @return true if the registry was replaced; false if any datapack definition failed (previous registry kept)
      */
-    static boolean apply(Map<ResourceLocation, JsonElement> files, Map<ResourceLocation, JsonElement> balanceFiles) {
+    static boolean apply(Map<ResourceLocation, JsonElement> files, Map<ResourceLocation, String> balanceFiles) {
         WeaponLayers.Build build = WeaponLayers.build(CsmcMod.FIREARM_IDS, files, balanceFiles,
                 CachePaths.root().resolve("data/weapons.vdata"));
         if (build.weapons() == null) {
@@ -110,7 +111,7 @@ public final class WeaponRegistry {
         return true;
     }
 
-    private record Prepared(Map<ResourceLocation, JsonElement> weapons, Map<ResourceLocation, JsonElement> balance) {}
+    private record Prepared(Map<ResourceLocation, JsonElement> weapons, Map<ResourceLocation, String> balance) {}
 
     private static final class Listener extends SimplePreparableReloadListener<Prepared>
             implements IdentifiableResourceReloadListener {
@@ -122,9 +123,19 @@ public final class WeaponRegistry {
         @Override
         protected Prepared prepare(ResourceManager manager, ProfilerFiller profiler) {
             Map<ResourceLocation, JsonElement> weapons = new HashMap<>();
-            Map<ResourceLocation, JsonElement> balance = new HashMap<>();
             SimpleJsonResourceReloadListener.scanDirectory(manager, DIRECTORY, GSON, weapons);
-            SimpleJsonResourceReloadListener.scanDirectory(manager, WeaponBalance.DIRECTORY, GSON, balance);
+            // Raw text: WeaponBalance parses strictly (vanilla scanning accepts trailing content).
+            Map<ResourceLocation, String> balance = new HashMap<>();
+            FileToIdConverter converter = FileToIdConverter.json(WeaponBalance.DIRECTORY);
+            converter.listMatchingResources(manager).forEach((file, resource) -> {
+                ResourceLocation id = converter.fileToId(file);
+                try (var reader = resource.openAsReader()) {
+                    balance.put(id, reader.lines().collect(java.util.stream.Collectors.joining("\n")));
+                } catch (java.io.IOException | java.io.UncheckedIOException e) {
+                    LOGGER.warn("[csmc] Cannot read weapon balance override {}: {}", file, e.getMessage());
+                    balance.put(id, ""); // reported and ignored as malformed by WeaponBalance
+                }
+            });
             return new Prepared(weapons, balance);
         }
 

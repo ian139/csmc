@@ -10,7 +10,7 @@ import java.util.Map;
  * by a midpoint rule.
  */
 final class HitProbability {
-    private static final int STEPS = 200;
+    private static final int STEPS = 100;
     private static final Map<String, Double> CACHE = new HashMap<>();
 
     private HitProbability() {}

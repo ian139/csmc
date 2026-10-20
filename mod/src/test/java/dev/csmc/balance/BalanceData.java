@@ -11,9 +11,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import net.minecraft.resources.ResourceLocation;
@@ -30,8 +28,10 @@ final class BalanceData {
 
     /** Every firearm with its final definition, in role order. */
     static Map<String, WeaponData> load(Path vdata) {
-        WeaponLayers.Build build = WeaponLayers.build(WeaponRole.all().keySet(),
-                scan(WeaponRegistry.DIRECTORY), scan(WeaponBalance.DIRECTORY), vdata);
+        Map<ResourceLocation, JsonElement> weapons = new LinkedHashMap<>();
+        scan(WeaponRegistry.DIRECTORY).forEach((id, text) -> weapons.put(id, JsonParser.parseString(text)));
+        WeaponLayers.Build build = WeaponLayers.build(WeaponRole.all().keySet(), weapons,
+                scan(WeaponBalance.DIRECTORY), vdata);
         if (build.weapons() == null || !build.balanceErrors().isEmpty()) {
             throw new IllegalStateException("bundled weapon data invalid: " + build.errors() + build.balanceErrors());
         }
@@ -42,15 +42,9 @@ final class BalanceData {
         return result;
     }
 
-    /** Ids of the bundled balance overrides. */
-    static List<String> overridden() {
-        List<String> ids = new ArrayList<>();
-        scan(WeaponBalance.DIRECTORY).keySet().forEach(id -> ids.add(id.getPath()));
-        return ids;
-    }
-
-    static Map<ResourceLocation, JsonElement> scan(String directory) {
-        Map<ResourceLocation, JsonElement> files = new LinkedHashMap<>();
+    /** Raw text of every {@code data/<namespace>/<directory>/**.json} file. */
+    static Map<ResourceLocation, String> scan(String directory) {
+        Map<ResourceLocation, String> files = new LinkedHashMap<>();
         try (Stream<Path> namespaces = Files.list(DATA)) {
             for (Path namespace : namespaces.sorted().toList()) {
                 Path root = namespace.resolve(directory);
@@ -62,7 +56,7 @@ final class BalanceData {
                         String path = root.relativize(file).toString().replace('\\', '/');
                         path = path.substring(0, path.length() - ".json".length());
                         files.put(ResourceLocation.fromNamespaceAndPath(namespace.getFileName().toString(), path),
-                                JsonParser.parseString(Files.readString(file)));
+                                Files.readString(file));
                     }
                 }
             }

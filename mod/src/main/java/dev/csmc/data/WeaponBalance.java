@@ -1,8 +1,13 @@
 package dev.csmc.data;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+import java.io.IOException;
+import java.io.StringReader;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -18,9 +23,10 @@ import net.minecraft.resources.ResourceLocation;
  * <p>A file targets the weapon with the same id ({@code data/csmc/weapon_balance/ssg08.json} → {@code csmc:ssg08})
  * and may only contain the members in {@link #NUMBERS} plus the objects {@code inaccuracy} ({@link #INACCURACY}),
  * {@code recoil} ({@link #RECOIL}) and {@code scoped} ({@link #SCOPED}); every value must be a JSON number.
- * Keys starting with {@code _} are comments. A file with any other member, a non-numeric value, or no
- * matching weapon is logged and ignored as a whole; an override whose result fails {@link WeaponData}
- * validation is likewise ignored and the weapon keeps its pre-override definition.
+ * Keys starting with {@code _} are comments. Files are parsed as strict JSON holding exactly one value: broken
+ * syntax or trailing content after the object rejects the file. A rejected file (syntax, any other member, a
+ * non-numeric value, or no matching weapon) is logged and ignored as a whole; an override whose result fails
+ * {@link WeaponData} validation is likewise ignored and the weapon keeps its pre-override definition.
  */
 public final class WeaponBalance {
     public static final String DIRECTORY = "weapon_balance";
@@ -34,22 +40,26 @@ public final class WeaponBalance {
     public static final Set<String> RECOIL = Set.of("angle", "angle_variance", "magnitude", "magnitude_variance");
     public static final Set<String> SCOPED = Set.of("spread_base", "max_speed", "cycle_time_s", "inaccuracy");
     private static final Set<String> INTEGERS = Set.of("penetration_count", "magazine_size");
+    private static final Gson GSON = new Gson();
 
     private WeaponBalance() {}
 
     /**
-     * Validates override files. Valid ones are returned keyed by weapon id with comment keys removed; each
-     * rejected file adds one message to {@code errors}.
+     * Validates override files given as raw text. Valid ones are returned keyed by weapon id with comment keys
+     * removed; each rejected file adds one {@code "<id>: <reason>"} message to {@code errors}.
      */
-    public static Map<ResourceLocation, JsonObject> parse(Map<ResourceLocation, JsonElement> files, List<String> errors) {
+    public static Map<ResourceLocation, JsonObject> parse(Map<ResourceLocation, String> files, List<String> errors) {
         Map<ResourceLocation, JsonObject> valid = new LinkedHashMap<>();
-        for (Map.Entry<ResourceLocation, JsonElement> file : files.entrySet()) {
+        for (Map.Entry<ResourceLocation, String> file : files.entrySet()) {
             List<String> problems = new ArrayList<>();
-            JsonObject override = file.getValue() != null && file.getValue().isJsonObject()
-                    ? validate(file.getValue().getAsJsonObject(), "", problems)
-                    : null;
-            if (override == null) {
-                problems.add("must be a JSON object");
+            JsonElement element = parseStrict(file.getValue(), problems);
+            JsonObject override = null;
+            if (element != null) {
+                if (element.isJsonObject()) {
+                    override = validate(element.getAsJsonObject(), "", problems);
+                } else {
+                    problems.add("must be a JSON object");
+                }
             }
             if (problems.isEmpty() && override.size() == 0) {
                 problems.add("contains no balance fields");
@@ -61,6 +71,22 @@ public final class WeaponBalance {
             }
         }
         return valid;
+    }
+
+    /** One strict JSON value followed by end of document, or null with a problem recorded. */
+    static JsonElement parseStrict(String text, List<String> problems) {
+        try (JsonReader reader = new JsonReader(new StringReader(text))) {
+            reader.setLenient(false);
+            JsonElement element = GSON.getAdapter(JsonElement.class).read(reader);
+            if (reader.peek() != JsonToken.END_DOCUMENT) {
+                problems.add("malformed JSON: trailing content after the object");
+                return null;
+            }
+            return element;
+        } catch (IOException | RuntimeException e) {
+            problems.add("malformed JSON: " + e.getMessage());
+            return null;
+        }
     }
 
     /** Overlays a validated override onto a complete weapon definition (nested objects merge member-wise). */

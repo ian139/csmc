@@ -1,7 +1,4 @@
 {
-  "_reason": "Sniper role with cheap rifle ammunition (yield 16, AWP sniper ammo yields 8): armor ratio 1.5 instead of 1.95 so it no longer one-shots kevlar like the AWP; scoped spread 0.0005 instead of 0.002 so its weak 90-degree scope can land the one-shot at long range. Pending playtest.",
-  "armor_ratio": 1.5,
-  "scoped": {
-    "spread_base": 0.0005
-  }
+  "_reason": "Sniper role with cheap rifle ammunition (yield 16, AWP sniper ammo yields 8): armor ratio 1.5 instead of 1.95 so it no longer one-shots kevlar like the AWP. Pending playtest.",
+  "armor_ratio": 1.5
 }

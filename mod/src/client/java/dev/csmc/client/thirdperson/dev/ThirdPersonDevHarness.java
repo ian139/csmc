@@ -400,7 +400,9 @@ public final class ThirdPersonDevHarness {
         if (t == stageTicks - FRAME_LEAD) frame(client, originX, originZ, 1);
         if (firstCycle < 0) {
             boolean anyItem = hotbar.stream().anyMatch(id -> !id.equals("empty"));
-            boolean verified = anyItem ? stageNumber - verifiedStage <= plan.size() : actorVisibleTicks >= stageTicks;
+            boolean verified = anyItem
+                    ? verifiedStage != Long.MIN_VALUE && stageNumber - verifiedStage <= plan.size()
+                    : actorVisibleTicks >= stageTicks;
             if (index != 0 || !verified) return;
             firstCycle = cycle;
             CsmcMod.LOGGER.info(PREFIX + "observer armed at cycle {} gt={}", cycle, gameTime);

@@ -1,6 +1,12 @@
 package dev.csmc.client.thirdperson;
 
 import dev.csmc.client.thirdperson.blend.MovementLayer;
+import dev.csmc.item.C4Item;
+import dev.csmc.item.DefuseKitItem;
+import dev.csmc.item.HealthshotItem;
+import dev.csmc.thirdperson.EquipmentArbitration;
+import dev.csmc.thirdperson.EquipmentArbitration.Equipment;
+import dev.csmc.thirdperson.EquipmentArbitration.Ownership;
 import dev.csmc.client.thirdperson.blend.HeldItemPoseCorrection;
 import dev.csmc.thirdperson.blend.PoseAngles;
 import dev.csmc.thirdperson.blend.PoseSmoother;
@@ -9,8 +15,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 
-/** Builds the {@link PoseContext}, resolves a provider and blends its pose onto the vanilla-posed model. */
+/**
+ * Builds the {@link PoseContext}, resolves a provider and blends its pose onto the vanilla-posed model. Every provider
+ * passes through one {@link EquipmentArbitration} decision first, so held or in-use CS equipment keeps its vanilla
+ * ({@code EquipmentClient.armPose}) arms.
+ */
 public final class ThirdPersonPoseApplier {
     private static final PlayerPose POSE = new PlayerPose();
     private static final PoseFrame TARGET = new PoseFrame();
@@ -35,6 +47,14 @@ public final class ThirdPersonPoseApplier {
             forget(player.getId());
             return;
         }
+        Ownership ownership = EquipmentArbitration.decide(equipment(player.getMainHandItem()),
+                equipment(player.getOffhandItem()),
+                player.isUsingItem() ? equipment(player.getUseItem()) : Equipment.NONE);
+        // Dropping the smoother state hands both arms back to vanilla at once; a later pose fades in from vanilla.
+        if (ownership == Ownership.VANILLA) {
+            forget(player.getId());
+            return;
+        }
         float partial = ageInTicks - player.tickCount;
         double dx = player.getX() - player.xOld;
         double dz = player.getZ() - player.zOld;
@@ -47,7 +67,8 @@ public final class ThirdPersonPoseApplier {
         boolean rightHanded = player.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT;
         captureVanilla(rightHanded ? model.rightArm : model.leftArm,
                 rightHanded ? model.leftArm : model.rightArm, rightHanded);
-        SMOOTHER.smooth(player.getId(), context.nowSeconds(), TARGET, VANILLA, SMOOTHED);
+        EquipmentArbitration.smooth(ownership, SMOOTHER, player.getId(), context.nowSeconds(), TARGET, VANILLA,
+                SMOOTHED);
         blend(rightHanded ? model.rightArm : model.leftArm, SMOOTHED.rightArmX,
                 rightHanded ? SMOOTHED.rightArmY : -SMOOTHED.rightArmY,
                 rightHanded ? SMOOTHED.rightArmZ : -SMOOTHED.rightArmZ, SMOOTHED.rightArmWeight);
@@ -69,6 +90,14 @@ public final class ThirdPersonPoseApplier {
         HeldItemPoseCorrection.clear();
         SMOOTHER.clear();
         MovementLayer.clear();
+    }
+
+    private static Equipment equipment(ItemStack stack) {
+        Item item = stack.getItem();
+        if (item instanceof HealthshotItem) return Equipment.HEALTHSHOT;
+        if (item instanceof C4Item) return Equipment.C4;
+        if (item instanceof DefuseKitItem) return Equipment.DEFUSE_KIT;
+        return Equipment.NONE;
     }
 
     private static void captureTarget() {

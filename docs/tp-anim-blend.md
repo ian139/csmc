@@ -12,6 +12,10 @@ Vanilla animation continues to run each frame, including while a pose fades out.
 
 `HeldItemPoseCorrection` publishes only the currently applied player's smoothed main-arm weight and actual arm/head angles for held-item render adapters. It is cleared before each model pose and on lifecycle cleanup; it never changes item transforms itself.
 
+## Equipment arbitration
+
+Before any provider resolves, `ThirdPersonPoseApplier` classifies the main-hand, off-hand and in-use items (`HealthshotItem`, `C4Item`, `DefuseKitItem`) and asks the pure `dev.csmc.thirdperson.EquipmentArbitration.decide`, so gun, knife and grenade providers share one rule. A healthshot or C4 in use in either hand, or a held C4, is vanilla's two-handed crossbow pose from `EquipmentClient.armPose`: the applier drops that player's smoother state and leaves both arms (and body/head offsets) vanilla, so a fading weapon pose never overrides it, and a later pose fades in from vanilla. The decision reads the item actually being used, so an off-hand inject or plant stays vanilla across main-hand switches. Any other equipment held idle in the off hand (healthshot, defuse kit) keeps the main-arm pose while `EquipmentArbitration.smooth` masks the off-arm weight before and after smoothing, so the off arm is vanilla from the first frame and its retained weight decays rather than popping back. JUnit covers AK + off-hand C4, AK + in-use off-hand healthshot, knife + off-hand defuse kit, use across main-hand switches, and decision changes while pose weights are nonzero.
+
 ## Movement layer
 
 Every provider receives the same small upper-body layer. Grounded arms get opposing walk bob proportional to clamped vanilla limb swing amount. Airborne players suppress that bob and raise their arms slightly, with a bounded additional offset based on received vertical position change (rather than remote delta movement). Landing adds a 180 ms damped settle. Crouching adds a small lowering compensation to the arms while retaining vanilla's crouched body lean. Legs and body pitch are never written: vanilla walking, crouching, jumping, and sprint leg animation remain intact.

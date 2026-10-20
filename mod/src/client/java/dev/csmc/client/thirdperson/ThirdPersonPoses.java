@@ -4,8 +4,9 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
- * Registry of {@link PoseProvider}s plus the per-entity action timeline. Providers register from client initializers;
- * equipment (healthshot/C4, Main's packet) registers its own provider through {@link #register}.
+ * Registry of {@link PoseProvider}s plus the per-entity action timeline. Providers register from client initializers
+ * and claim only their main-hand item family; held or in-use equipment (healthshot/C4/defuse kit) is arbitrated once
+ * in {@link ThirdPersonPoseApplier} before any provider resolves.
  */
 public final class ThirdPersonPoses {
     private static final List<PoseProvider> PROVIDERS = new CopyOnWriteArrayList<>();

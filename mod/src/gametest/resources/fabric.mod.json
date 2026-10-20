@@ -11,6 +11,7 @@
       "dev.csmc.ballistics.ArmorGameTests",
       "dev.csmc.data.SurfaceTableGameTests",
       "dev.csmc.data.RecipeGameTests",
+      "dev.csmc.data.WeaponBalanceGameTests",
       "dev.csmc.GunSystemGameTests",
       "dev.csmc.ballistics.ScopeGameTests",
       "dev.csmc.skin.SkinGameplayGameTests",

@@ -1,0 +1,4 @@
+{
+  "_reason": "Zeus role: single-charge utility. CS2 recharges the Zeus for 30 s; weapons.vdata carries no reload, so it reloaded in one tick and became a 500-damage gun firing every 0.15 s on pistol ammo. Pending playtest.",
+  "reload_time_s": 30
+}

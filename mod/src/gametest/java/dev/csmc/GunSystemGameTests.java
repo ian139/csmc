@@ -45,6 +45,9 @@ public final class GunSystemGameTests implements FabricGameTest {
         for (Map.Entry<String, GunItem> entry : CsmcMod.GUNS.entrySet()) {
             helper.assertTrue(CsmcMod.FIREARM_IDS.contains(entry.getKey()), "unlisted gun " + entry.getKey());
         }
+        // The balance harness (BalanceInvariantTest) evaluates exactly the WeaponRole ids.
+        helper.assertValueEqual(java.util.List.copyOf(dev.csmc.data.WeaponRole.all().keySet()).stream().sorted().toList(),
+                CsmcMod.FIREARM_IDS.stream().sorted().toList(), "every firearm has exactly one balance role");
         helper.succeed();
     }
 
@@ -222,7 +225,8 @@ public final class GunSystemGameTests implements FabricGameTest {
     }
 
     /** Wrong categories never reload; mixed reserves and the HUD's counter use the same item mapping. */
-    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE, timeoutTicks = 300)
+    // Waits two of the longest reloads: the Zeus recharge (data/csmc/weapon_balance/taser.json, 30 s).
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE, timeoutTicks = 1400)
     public void everyWeaponReloadsOnlyItsCategoryAndCountsMatchingHudReserve(GameTestHelper helper) {
         record Scenario(String id, ServerPlayer player, ItemStack gun, WeaponData data,
                         Item expected, List<ItemStack> wrong) {}

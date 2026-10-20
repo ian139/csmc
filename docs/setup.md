@@ -214,6 +214,7 @@ All 36 firearms are covered: 18 pistol-ammo guns (10 pistols, 7 SMGs, the taser)
 - **No stack migration.** Existing `rifle_ammo` stacks are not converted. Rifles and machine guns keep using them, and SMGs reload only from pistol/SMG stacks.
 - **Taser (Zeus) now uses pistol ammunition.** It uses one pistol/SMG round per charge instead of rifle ammunition. Its zero reserve and existing reload timing are unchanged by this change.
 - **Crafting cost is a balance input, not a damage change.** Per craft: pistol/SMG 4 iron nuggets + 1 gunpowder for 16 rounds; rifle 4 iron nuggets + 2 gunpowder for 16 rounds; sniper 4 iron ingots + 1 iron nugget + 1 gunpowder for 8 rounds; shells 4 iron nuggets + 1 paper + 1 gunpowder for 8 shells. That is about 0.31, 0.38, 0.75 and 0.75 ingredient items per round. Sniper rounds cost more than rifle rounds by design. Damage, reload and reserve values are not tuned here; they stay under the open balancing backlog item.
+- **Weapon balance:** roles, the post-import override layer (`data/<namespace>/weapon_balance/`, reloadable with `/reload`), deviations from CS2 and TTK tables are in [balance.md](balance.md).
 
 ## Crafting recipes
 

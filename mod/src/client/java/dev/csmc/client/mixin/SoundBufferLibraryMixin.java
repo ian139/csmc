@@ -14,14 +14,14 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Serves {@code csmc_cache:} buffers from the local export cache through vanilla's own buffer cache. */
+/** Serves {@code csmc_cache:} and {@code csmc_cache_mono:} buffers from the local export cache through vanilla's own buffer cache. */
 @Mixin(SoundBufferLibrary.class)
 abstract class SoundBufferLibraryMixin {
     @Shadow @Final private Map<ResourceLocation, CompletableFuture<SoundBuffer>> cache;
 
     @Inject(method = "getCompleteBuffer", at = @At("HEAD"), cancellable = true)
     private void csmc$cachedGunSound(ResourceLocation path, CallbackInfoReturnable<CompletableFuture<SoundBuffer>> result) {
-        if (!CachedSoundFiles.NAMESPACE.equals(path.getNamespace())) return;
+        if (!CachedSoundFiles.cached(path.getNamespace())) return;
         result.setReturnValue(cache.computeIfAbsent(path,
                 key -> CompletableFuture.supplyAsync(() -> CachedSoundFiles.decode(key), Util.nonCriticalIoPool())));
     }

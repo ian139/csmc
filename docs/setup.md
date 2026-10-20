@@ -456,6 +456,68 @@ tools/export-cs2-assets --grenades \
 
 Use `--weapons hegrenade,flashbang` to narrow that export. The optional extra archive supplies shared explosion audio absent from the CS2-specific index. Its referenced numbered chunks must also be present. Grenade export preserves existing firearm records; later firearm export preserves grenade records. Models, sounds and archive data remain outside the repository in the normal cache. Vanilla icons/sounds are used when a client has no local assets.
 
+## Equipment: healthshot, C4 and defuse kit
+
+Three equipment items are registered in the existing CSMC Firearms creative tab, alongside the grenades:
+
+| Item ID | Role |
+|---|---|
+| `csmc:healthshot` | Single-use heal, injected by holding use. |
+| `csmc:c4` | Placed bomb with a timed fuse. |
+| `csmc:defuse_kit` | Reusable passive kit that shortens defusing. |
+
+Each recipe is a shapeless crafting-grid recipe (any arrangement) that yields one item.
+
+| Item ID | Ingredients |
+|---|---|
+| `csmc:healthshot` | Glass bottle, iron nugget, glistering melon slice |
+| `csmc:c4` | TNT, redstone dust, copper ingot, iron ingot |
+| `csmc:defuse_kit` | Shears, redstone dust, iron ingot |
+
+After a cancel, fresh equipment use or defuse can start on the following server tick at the earliest (a one-tick minimum restart gap).
+
+### Healthshot
+
+- Hold use to inject. The inject takes 38 ticks (1.9 seconds), matching the authored injection clip.
+- On completion, heal 10 health points. Healing never exceeds maximum health (no overheal). The item is consumed when the inject completes.
+- Releasing use, switching the held item or slot, or dying cancels the inject and keeps the item.
+- After each completed inject, a 20-tick (1 second) cooldown blocks the next inject.
+
+### C4
+
+- Hold use while looking at the top face of a solid block within reach. After 3 seconds the C4 is planted on that face and one item is consumed. Releasing use before 3 seconds cancels the plant and keeps the item.
+- The plant uses the final point the server validates on the same support block's top face when the hold completes; reach and line of sight are rechecked at that moment.
+- The fuse lasts 40 seconds from the plant.
+- On detonation, the blast damages entities within an 8-block radius with CS-style Gaussian falloff: damage decreases with distance and ends at the radius.
+- Damage follows the server's PvP, team and owner rules. Players excluded by those rules are never damaged by the blast.
+- Terrain is not destroyed by default. Setting the gamerule `csmcC4Breaking` to `true` opts C4 blasts into terrain damage through the existing BlockDamage policy. `csmcBlockBreaking` must also be enabled for terrain to break.
+- The fuse pauses while the planted C4's chunk is unloaded and resumes when the chunk loads.
+
+### Defuse
+
+- Hold use on a planted C4 for 10 seconds. With a defuse kit anywhere in your inventory, the hold takes 5 seconds.
+- Defusing needs clear sight to the physical bomb. Doors, trapdoors and cover block the hold even when the aim is within tolerance.
+- Releasing use or any other interruption resets defuse progress to zero; the next attempt starts over.
+- A completed defuse removes the planted C4 without an explosion.
+- The defuse kit is not consumed, so one kit can defuse any number of bombs.
+- Continuing to hold use on an active defuse does not restart its timer; the restart gap applies only after cancellation. Only the current defuser can renew an active hold. A player displaced by another defuser must start a fresh attempt and observes the same restart gap.
+
+### Equipment: client
+
+- Healthshot and C4 use a dedicated equipment viewmodel route, with exported CS2 arms, gloves and draw/idle/use clips. C4 also supports **F** inspect. Its authored 4-second plant clip is scaled to the server's 3-second planting action.
+- While a healthshot is held, the bottom-right HUD box (ammo-HUD style) shows how many healthshots you carry; the ammo HUD stays hidden for all equipment, so no ammo is shown. Injecting, planting and defusing show a centred progress bar with server-confirmed progress; releasing use or changing the item in the active hand cancels the held action.
+- Holding use on a planted C4 sends a defuse heartbeat every 5 ticks; releasing use, looking away, switching slots, opening a screen, losing window focus or dying sends a cancel. Held injection/planting also releases on screen or focus loss. On disconnect the server's 10-tick lease simply expires. Defuse progress appears only when the bomb's synchronized defuser identity matches you; the client never decides defuse success.
+- The planted bomb renders its cached world model in the planted pose, with an approximated blinking indicator and countdown. These indicators are Minecraft presentation, not a recreation of Valve's animated screen shader.
+- Cached equipment sounds play positionally. Draw, inject and plant sounds follow the clip's authored sound markers (healthshot prepare at 0.13 s and thud at 0.67 s; C4 initiate and keypresses scaled from the 4-second clip to the 3-second plant) and stop when the action is cancelled or the item is switched. Inject success, the plant, bomb beeps, disarm start/finish and the explosion follow server events; a cancelled defuse stops the disarm sound. A missing cache file stays silent.
+- Changing the selected main-hand slot cancels only its affected sounds; an uninterrupted offhand injection keeps its remaining sound cues.
+- Positional equipment audio is downmixed to mono before playback. Cancelled or unloaded actions cannot start a pending decoded sound later. Scheduled clip sounds stop advancing during a single-player pause; session cleanup still runs.
+- Third person: a held C4 uses a two-handed hold pose, and injecting or planting uses a two-handed charge pose.
+- The defuse kit is passive equipment with a world model and equip sound; there is no invented first-person kit animation.
+
+### Not implemented
+
+The riot shield, Danger Zone equipment (bump mine, breach charge, tablet, tactical-awareness grenade, zone repulsor, rockets and launchers), fists, melee tools, snowball and parachute are outside this scope. The local CS2 export does not contain complete models, clips or definitions for them.
+
 ## Knife export (`--knives`)
 
 Export all 22 knife types (CT/T defaults plus the 20 ★ knives; `knifegg`, `knife_twinblade` and the hidden `default` are excluded):
@@ -542,6 +604,51 @@ This mode writes only `models/gloves/`, `skins/<glove_id>/`, glove kit entries i
 - **Finishes:** pairs come from the econ icons (94). Each `skins/<glove_id>/<paint_kit>/` holds `color.png` (baked final albedo, 1024², opaque RGB), `normal.png` (the paint's tangent normal with Z rebuilt) and `params.json` = `{schema, weapon, paint_kit, name, kind:"glove", material, paint_material, layout, glove_textures:{color, normal}, available, missing_inputs, degraded_inputs, approximation}`. The bake reads the layered glove shader (see cs2-data.md "Glove skins") at wear 0. For each texel it takes the layer and tint id, then multiplies the tiled layer detail/surface by the tint. The pattern then replaces its tint id (`g_nPatternReplaceIndex`, or the `g_bId<N>Pattern` ids), and the result is multiplied by AO. Colour-key patterns (weapon paint masks, or any pattern whose texels are almost all pure 0/1 channels) blend tints 5/6/7 by R/G/B. Wear damage, grime, burnishing, sheen and roughness are not baked. A finish is `available` once its layer and tint-id maps and its pattern decode. A missing layer texture bakes flat and is listed in `degraded_inputs`.
 - **Index:** glove kits are added to `skins/index.json` `kits` like weapon kits (`paint_kit`, `name`, localized `display_name`, `rarity`, `wear_min`/`wear_max`, `weapons`, `available_weapons`), plus `kind:"glove"` and `glove_textures:{color:"color.png", normal:"normal.png"}`. A later `--skins` run keeps these entries.
 - **`gloves.<glove_id>` record:** `status` (`ok` once the mesh validates), `file`, `model_source`, `item_defindex`, `meshes.viewmodel` (same shape as an `arms` part mesh: `node, role:"arms_gloves", skeleton_root, joints, matched_joints, unmatched_joints, joint_anchors, materials`), `glove_materials`, `bare_arm_materials`, `finishes` (available paint kit ids), `finish_count`, `missing_finishes` (`{paint_kit: [missing inputs]}`), `missing_chunks`, `errors`. The exit code is 0 when all 8 meshes are `ok`.
+
+## Equipment export (`--equipment`)
+
+```sh
+tools/export-cs2-assets --equipment                # healthshot, c4 and defuse_kit
+tools/export-cs2-assets --equipment --weapons c4   # subset of the three
+tools/export-cs2-assets --icons                    # afterward, as a separate run (needs numpy and Pillow)
+```
+
+`--equipment` is an exclusive mode: combining it with `--grenades`, `--knives`, `--arms`, `--gun-clips`, `--gloves`, `--icons` or `--skins` is an error. Run `--icons` afterward so the HUD icons include these records. `defuse_kit` uses CS2's `defuser` icon (alias in `tools/cs2_icons.py`). Equipment sound-event inputs are freshly decompiled in private temporary storage on each run, and shared `data/*` remains untouched.
+
+Cache layout under the cache root:
+
+| Path | Contents |
+|---|---|
+| `models/<id>/<id>.gltf` | World model for `healthshot`, `c4` and `defuse_kit`. |
+| `models/<id>/clips/<clip>.gltf` | Viewmodel clips. `healthshot`: `draw_healthshot`, `idle_healthshot`, `inject_healthshot`. `c4`: `draw_c4`, `idle_c4`, `lookat01_c4`, `lookat02_c4`, `lookat03_c4`, `plant_c4`. `defuse_kit` has none. |
+| `sounds/<id>/manifest.json` | Action to sound-file map. Actions: `healthshot` → `draw`, `prepare`, `inject`, `success`; `c4` → `draw`, `plant`, `beep`, `initiate`, `disarm_start`, `disarm_finish`, `explode`; `defuse_kit` → `equip`, from a direct owned sample. Event names are in `tools/cs2_equipment.py`. |
+| `manifest.json` → `weapons.<id>` | Equipment record, below. |
+| `manifest.json` → `record_sources.<id>` | Input fingerprint for that record. |
+
+**Record fields** on `weapons.<id>`:
+
+| Key | Contents |
+|---|---|
+| `kind` | `"equipment"`. |
+| `equipment_schema` | `1` for records written by this mode. |
+| `status`, `errors` | `status` is `ok` or `failed`. A failed clip adds `viewmodel clip <name>: <reason>` to `errors`. |
+| `models.world` | World model file and clips, as for firearms. |
+| `viewmodel_animations` | Action → clip name. `healthshot`: `draw`, `idle`, `use` (`inject_healthshot`). `c4`: `draw`, `idle`, `inspect` (`lookat01_c4`), `inspect_alt` (`lookat02_c4`), `inspect_alt2` (`lookat03_c4`), `use` (`plant_c4`). `defuse_kit`: `{}`. |
+| `viewmodel_clips.<clip>` | `{file, animation, source, duration_seconds}`. `file` is cache-relative (`models/<id>/clips/<clip>.gltf`); `animation` is the glTF animation name; `source` is the VPK path of the `.vnmclip_c`; `duration_seconds` is the clip length. |
+| `viewmodel_markers.<clip>` | Array of `{type, name, time_seconds, duration_seconds, normalized_time, normalized_duration, fields, compiled_event}`, one per compiled event. |
+| `viewmodel_note` | Shared-skeleton note, or the passive-equipment note for `defuse_kit`. |
+| `worldmodel_animations` | `c4` only: `{"planted": "planted"}` when the world model has a `planted` clip, else `{}`. |
+| `sounds_manifest` | Path to `sounds/<id>/manifest.json`. |
+
+**Durations and markers.** Every `duration_seconds` comes from the compiled clip's `m_flDuration` (`--block DATA`), not from glTF accessor maxima: glTF optimization reduces constant idle channels to zero, so a glTF-derived idle length would be wrong. Marker `normalized_time` and `normalized_duration` are the compiled fractions; `time_seconds` and `duration_seconds` are those fractions multiplied by the clip's `m_flDuration`. They are not authoring frame positions. `fields` keeps every authored field and `compiled_event` keeps the event text.
+
+Observed durations: `draw_healthshot` 1.0 s, `idle_healthshot` 6.6667 s, `inject_healthshot` 1.9 s; `draw_c4` 1.2333 s, `idle_c4` 1.0 s, `lookat01_c4` and `lookat02_c4` 4.1 s, `lookat03_c4` 3.8667 s, `plant_c4` 4.0 s. The C4 plant clip is 4.0 s in the cache; the server's 3 s plant timing is a Minecraft adaptation, and the client scales the clip to it. Rounding of marker fractions gives the prepare marker at 0.133332 s and the inject (Thud) marker at 0.666666 s in `inject_healthshot`, not exact repeating thirds.
+
+**Passive kit.** `defuse_kit` is a world model only. It has no `viewmodel_clips` or `viewmodel_markers`, and no first-person clips are invented for it.
+
+**Run semantics.** An equipment run writes only the selected `weapons.<id>` records and their `record_sources`; other weapon records and top-level keys (including `last_run`) are preserved.
+
+**Not exported.** Shield, bump mine, tablet, fists, melee tools, snowball, tagrenade, repulsor and rockets. The owned package lacks complete recovered sets for these, so they are excluded rather than approximated.
 
 ## Weapon HUD icons (`--icons`)
 

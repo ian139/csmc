@@ -1,6 +1,7 @@
 package dev.csmc.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.csmc.equipment.EquipmentRegistry;
 import dev.csmc.item.GunItem;
 import dev.csmc.item.SkinnableWeapon;
 import dev.csmc.client.render.CachedGunRendering;
@@ -39,6 +40,7 @@ public final class CsmcClient implements ClientModInitializer {
         KnifeClient.initialize();
         dev.csmc.client.gloves.GloveClient.initialize();
         dev.csmc.client.hud.AmmoHud.initialize();
+        dev.csmc.client.equipment.EquipmentClient.initialize();
         ClientPlayNetworking.registerGlobalReceiver(GunRecoilPayload.TYPE, (payload, context) -> {
             Minecraft client = context.client();
             client.execute(() -> {
@@ -99,6 +101,10 @@ public final class CsmcClient implements ClientModInitializer {
             if (requestedInspect && inspectable && !client.options.keyAttack.isDown() && CachedGunRendering.canInspect()) {
                 slotSynced = syncCarriedSlot(client, slot, slotSynced);
                 ClientPlayNetworking.send(new GunActionPayload(GunActionPayload.INSPECT));
+            } else if (requestedInspect && current.getItem() == EquipmentRegistry.C4 && client.screen == null
+                    && !client.player.isUsingItem()) {
+                // C4 inspect is cosmetic and local: the server has no equipment inspect state to confirm.
+                CachedGunRendering.playAnimation(current, "inspect");
             }
         });
         ScopeZoom.initialize();

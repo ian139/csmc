@@ -12,11 +12,13 @@ import dev.csmc.data.CachePaths;
 import dev.csmc.data.MeshSets;
 import dev.csmc.data.ModelWarmUp;
 import dev.csmc.data.PriorityExecutor;
+import dev.csmc.equipment.EquipmentRegistry;
 import dev.csmc.item.GrenadeItem;
 import dev.csmc.item.GunItem;
 import dev.csmc.item.KnifeItem;
 import dev.csmc.melee.KnifeClipChooser;
 import dev.csmc.viewmodel.ReferencedGeometry;
+import dev.csmc.viewmodel.EquipmentPlaybackOwner;
 import dev.csmc.viewmodel.ViewmodelFraming;
 import dev.csmc.viewmodel.ShotCorrelator;
 import dev.csmc.viewmodel.ViewmodelCue;
@@ -50,6 +52,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -108,6 +111,8 @@ public final class CachedGunRendering implements ClientModInitializer {
     private static final Map<String, Slot> MODELS = new HashMap<>();
     private static final Map<String, Slot> LEGACY_MODELS = new HashMap<>();
     private static final Map<ItemStack, Playback> PLAYBACK = new WeakHashMap<>();
+    /** Event-started equipment playbacks by owning actor/hand; retained previous hand stacks keep their entry. */
+    private static final Map<ItemStack, EquipmentPlayback> EQUIPMENT_PLAYBACK = new WeakHashMap<>();
     private static HeldPlayback heldPlayback;
     private static final Map<Integer, EntityPlayback> ENTITY_PLAYBACK = new HashMap<>();
     private static int renderingEntity = -1;
@@ -169,6 +174,7 @@ public final class CachedGunRendering implements ClientModInitializer {
                 ViewmodelArms.clear();
                 GloveAssets.clear();
                 PLAYBACK.clear();
+                EQUIPMENT_PLAYBACK.clear();
                 heldPlayback = null;
                 ENTITY_PLAYBACK.clear();
                 reloadUntil = 0;
@@ -201,6 +207,7 @@ public final class CachedGunRendering implements ClientModInitializer {
                 warmedUp = false; // warm up again on the next join; loaded models stay resident
                 ENTITY_PLAYBACK.clear();
                 PLAYBACK.clear();
+                EQUIPMENT_PLAYBACK.clear();
                 reloadUntil = 0;
                 previousItem = null;
                 previousSlot = -1;
@@ -218,7 +225,7 @@ public final class CachedGunRendering implements ClientModInitializer {
                 cancelInspect();
                 reloadUntil = 0;
             }
-            if (stack.getItem() instanceof SkinnableWeapon) {
+            if (stack.getItem() instanceof SkinnableWeapon || equipmentId(stack.getItem()) != null) {
                 boolean rebound = stack.getItem() != previousItem || slot != previousSlot;
                 if (rebound) {
                     playAnimation(stack, "draw");
@@ -244,12 +251,53 @@ public final class CachedGunRendering implements ClientModInitializer {
     }
 
     private static void playAnimation(ItemStack stack, Playback playback) {
-        if (!(stack.getItem() instanceof SkinnableWeapon)) return;
+        if (!(stack.getItem() instanceof SkinnableWeapon) && equipmentId(stack.getItem()) == null) return;
         PLAYBACK.put(stack, playback);
         var player = Minecraft.getInstance().player;
         if (player != null && stack == player.getMainHandItem()) {
             heldPlayback = new HeldPlayback(stack.getItem(), player.getInventory().selected, playback);
         }
+    }
+
+    /**
+     * Rebase {@code actor}'s cosmetic clip to authoritative progress without accumulating packet drift; the playback
+     * belongs to {@code actor}'s {@code hand} until {@link #cancelEquipment} for that owner.
+     */
+    public static void playEquipment(ItemStack stack, int actor, InteractionHand hand, String action, float duration,
+                                     float progress) {
+        if (equipmentId(stack.getItem()) == null) return;
+        long started = System.nanoTime() - (long) (Math.max(0, Math.min(1, progress)) * duration * 1_000_000_000L);
+        Playback playback = new Playback(action, started, duration, -1, 0);
+        playAnimation(stack, playback);
+        EQUIPMENT_PLAYBACK.put(stack, new EquipmentPlayback(new EquipmentPlaybackOwner<>(actor, hand, stack.getItem()),
+                playback));
+    }
+
+    /** Stops only {@code actor}'s playbacks of {@code item}; {@code hand} null when it is no longer known. */
+    public static void cancelEquipment(int actor, InteractionHand hand, Item item) {
+        // Vanilla may retain the actor's previous synchronized hand stack until its equip transition finishes; the
+        // owner entry still names that stack, so it stops too, while other actors' stacks of the same item keep theirs.
+        var entries = EQUIPMENT_PLAYBACK.entrySet().iterator();
+        while (entries.hasNext()) {
+            var entry = entries.next();
+            EquipmentPlayback owned = entry.getValue();
+            if (!owned.owner.cancelledBy(actor, hand, item)) continue;
+            entries.remove();
+            if (PLAYBACK.get(entry.getKey()) == owned.playback) PLAYBACK.remove(entry.getKey());
+            if (heldPlayback != null && heldPlayback.playback == owned.playback) heldPlayback = null;
+        }
+        var player = Minecraft.getInstance().player;
+        if (player != null && actor == player.getId() && (hand == null || hand == InteractionHand.MAIN_HAND)
+                && heldPlayback != null && heldPlayback.item == item) {
+            heldPlayback = null;
+        }
+    }
+
+    public static String equipmentId(Item item) {
+        if (item == EquipmentRegistry.HEALTHSHOT) return "healthshot";
+        if (item == EquipmentRegistry.C4) return "c4";
+        if (item == EquipmentRegistry.DEFUSE_KIT) return "defuse_kit";
+        return null;
     }
 
     /**
@@ -429,6 +477,7 @@ public final class CachedGunRendering implements ClientModInitializer {
     private static String cachedId(Item item) {
         if (item instanceof SkinnableWeapon weapon) return weapon.weaponId().getPath();
         if (item instanceof GrenadeItem grenade) return grenade.kind().id();
+        if (equipmentId(item) != null) return equipmentId(item);
         return null;
     }
 
@@ -497,6 +546,7 @@ public final class CachedGunRendering implements ClientModInitializer {
         SkinnableWeapon weapon = stack.getItem() instanceof SkinnableWeapon w ? w : null;
         boolean utility = weapon == null;
         boolean knife = stack.getItem() instanceof KnifeItem;
+        boolean equipment = stack.getItem() == EquipmentRegistry.HEALTHSHOT || stack.getItem() == EquipmentRegistry.C4;
         // Held gloves are items, not weapons: no viewmodel clips or arms; they render in the hand like a model.
         boolean glove = stack.getItem() instanceof dev.csmc.item.GloveItem;
         SkinData skin = utility ? null : stack.get(SkinGameplay.SKIN);
@@ -514,12 +564,12 @@ public final class CachedGunRendering implements ClientModInitializer {
         }
         GltfModel.Clip clip = null;
         float seconds = 0;
-        // Utility items have no server-confirmed gun actions; they always render their bind pose.
-        Playback playback = utility ? null : PLAYBACK.get(stack);
+        // Grenades and the passive defuse kit keep their bind pose; active equipment has its own action route.
+        Playback playback = utility && !equipment ? null : PLAYBACK.get(stack);
         // Vanilla retains the previous hand stack while a synchronized magazine replacement lowers it.
         // Resolve local main-hand playback by held slot/item too, so short fire clips are visible immediately.
         var player = Minecraft.getInstance().player;
-        if (!utility && context.firstPerson() && player != null && heldPlayback != null
+        if ((!utility || equipment) && context.firstPerson() && player != null && heldPlayback != null
                 && heldPlayback.item == stack.getItem() && player.getMainHandItem().getItem() == heldPlayback.item
                 && player.getInventory().selected == heldPlayback.slot
                 && (context == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND) == (player.getMainArm() == HumanoidArm.RIGHT)) {
@@ -544,7 +594,7 @@ public final class CachedGunRendering implements ClientModInitializer {
         boolean mainHand = player != null
                 && (context == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND) == (player.getMainArm() == HumanoidArm.RIGHT);
         // Guns without loaded arms keep the world-model rendering rather than float in camera space.
-        ViewmodelClips.Weapon viewmodelClips = !utility && !glove && context.firstPerson() && mainHand && viewmodelCaptured
+        ViewmodelClips.Weapon viewmodelClips = (!utility || equipment) && !glove && context.firstPerson() && mainHand && viewmodelCaptured
                 && buffers instanceof MultiBufferSource.BufferSource
                 && (knife ? clip == null : ViewmodelArms.ready(LOADER)) ? ViewmodelClips.weapon(LOADER, id) : null;
         String clipAction = playback == null ? null : playback.action;
@@ -622,8 +672,8 @@ public final class CachedGunRendering implements ClientModInitializer {
             } else {
                 // ItemRenderer translates by -0.5 before dispatch. Render normalized glTF about the slot/hand center.
                 poses.translate(.5f, .5f, .5f);
-                if (utility && context.firstPerson()) dev.csmc.client.grenade.GrenadeThrowClient.firstPersonPose(poses);
-                boolean viewmodel = !utility && context.firstPerson();
+                if (stack.getItem() instanceof GrenadeItem && context.firstPerson()) dev.csmc.client.grenade.GrenadeThrowClient.firstPersonPose(poses);
+                boolean viewmodel = (!utility || equipment) && context.firstPerson();
                 if (viewmodel) dev.csmc.client.viewmodel.ViewmodelSettings.applyTranslation(poses);
                 TRANSFORMS.transform(id, context, GunTransforms.kind(stack.getItem())).apply(poses, left, ROTATION);
                 if (knifeMotion) KnifeMotion.apply(poses, knifeAction, seconds / duration, context.firstPerson(), left);
@@ -639,44 +689,55 @@ public final class CachedGunRendering implements ClientModInitializer {
                 DISPLAY.translate(loaded.restGrip.x - INSPECT_GRIP.x, loaded.restGrip.y - INSPECT_GRIP.y,
                         loaded.restGrip.z - INSPECT_GRIP.z);
             }
-            Mesh[] meshes = loaded.meshes;
-            for (int m = 0; m < meshes.length; m++) {
-                Mesh mesh = meshes[m];
-                GltfModel.Primitive primitive = mesh.primitive;
-                float[] positions = primitive.positions();
-                float[] normals = primitive.normals();
-                if (primitive.skinned()) {
-                    // Bind-pose skinning is identical every frame; redo it only after an animated frame.
-                    if (animated || nodeMotion || !mesh.holdsBind) {
-                        loaded.pose.skin(primitive, mesh.positions, mesh.normals);
-                        mesh.holdsBind = !animated && !nodeMotion;
-                    }
-                    positions = mesh.positions;
-                    normals = mesh.normals;
-                }
-                DRAW.set(DISPLAY).mul(loaded.pose.drawMatrix(primitive));
-                NORMAL.set(DRAW).invert().transpose();
-                // Only the left-handed clip viewmodel is mirrored (ViewmodelFraming.clipToView); reverse winding.
-                // Swap two corners to keep culling. GUI items have their own negative scale and keep vanilla winding.
-                boolean reflected = knifeTrack != null && left;
-                VertexConsumer consumer = buffers.getBuffer(mesh.renderType(skinTexture));
-                int[] indices = primitive.indices();
-                for (int triangle = 0; triangle < indices.length; triangle += 3) {
-                    int b = indices[reflected ? triangle + 2 : triangle + 1];
-                    int c = indices[reflected ? triangle + 1 : triangle + 2];
-                    // Minecraft's entity render layers consume quads: a repeated final vertex forms one triangle.
-                    vertex(consumer, primitive, positions, normals, indices[triangle], light, overlay);
-                    vertex(consumer, primitive, positions, normals, b, light, overlay);
-                    vertex(consumer, primitive, positions, normals, c, light, overlay);
-                    vertex(consumer, primitive, positions, normals, c, light, overlay);
-                }
-            }
+            drawMeshes(loaded, buffers, skinTexture, light, overlay, animated || nodeMotion, knifeTrack != null && left);
         } finally {
             try {
                 if (clipBuffers != null) clipBuffers.endBatch();
             } finally {
                 if (projection != null) projection.m00(handM00).m11(handM11);
                 poses.popPose();
+            }
+        }
+    }
+
+    /** Cached world model in its authored planted pose; no item-renderer hand/slot transforms. */
+    public static void renderPlantedC4(PoseStack poses, MultiBufferSource buffers, int light) {
+        Loaded loaded = model("c4");
+        if (loaded == null) return;
+        GltfModel.Clip planted = loaded.findClip("planted");
+        if (planted != null) loaded.pose.setClip(planted, 0);
+        else loaded.pose.setBind();
+        loaded.poseIsBind = planted == null;
+        DISPLAY.set(poses.last().pose()).translate(0, .12f, 0).scale(.48f).mul(loaded.fit);
+        drawMeshes(loaded, buffers, null, light, net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
+                true, false);
+    }
+
+    private static void drawMeshes(Loaded loaded, MultiBufferSource buffers, ResourceLocation skinTexture,
+                                   int light, int overlay, boolean animated, boolean reflected) {
+        for (Mesh mesh : loaded.meshes) {
+            GltfModel.Primitive primitive = mesh.primitive;
+            float[] positions = primitive.positions();
+            float[] normals = primitive.normals();
+            if (primitive.skinned()) {
+                if (animated || !mesh.holdsBind) {
+                    loaded.pose.skin(primitive, mesh.positions, mesh.normals);
+                    mesh.holdsBind = !animated;
+                }
+                positions = mesh.positions;
+                normals = mesh.normals;
+            }
+            DRAW.set(DISPLAY).mul(loaded.pose.drawMatrix(primitive));
+            NORMAL.set(DRAW).invert().transpose();
+            VertexConsumer consumer = buffers.getBuffer(mesh.renderType(skinTexture));
+            int[] indices = primitive.indices();
+            for (int triangle = 0; triangle < indices.length; triangle += 3) {
+                int b = indices[reflected ? triangle + 2 : triangle + 1];
+                int c = indices[reflected ? triangle + 1 : triangle + 2];
+                vertex(consumer, primitive, positions, normals, indices[triangle], light, overlay);
+                vertex(consumer, primitive, positions, normals, b, light, overlay);
+                vertex(consumer, primitive, positions, normals, c, light, overlay);
+                vertex(consumer, primitive, positions, normals, c, light, overlay);
             }
         }
     }
@@ -719,6 +780,8 @@ public final class CachedGunRendering implements ClientModInitializer {
     private record EntityPlayback(ResourceLocation weapon, Playback playback) { }
 
     private record HeldPlayback(Item item, int slot, Playback playback) { }
+
+    private record EquipmentPlayback(EquipmentPlaybackOwner<InteractionHand, Item> owner, Playback playback) { }
 
     /** Decoded, downscaled RGBA image awaiting upload; owned by whoever holds the {@link Prepared}. */
     private record PreparedTexture(NativeImage image, int sourceWidth, int sourceHeight) { }

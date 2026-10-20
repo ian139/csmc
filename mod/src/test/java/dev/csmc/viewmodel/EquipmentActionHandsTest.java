@@ -1,7 +1,9 @@
 package dev.csmc.viewmodel;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -76,5 +78,30 @@ public class EquipmentActionHandsTest {
         hands.start(ACTOR, HEALTHSHOT, MAIN);
         hands.clear();
         assertNull(hands.end(ACTOR, HEALTHSHOT));
+    }
+
+    @Test
+    public void mainHandSwitchKeepsARunningOffHandAction() {
+        // Off-hand inject continues on the server across main-hand slot switches.
+        EquipmentActionHands<String, Object> hands = new EquipmentActionHands<>();
+        hands.start(ACTOR, HEALTHSHOT, OFF);
+        assertTrue(hands.running(ACTOR, OFF));
+        assertFalse(hands.running(ACTOR, MAIN));
+    }
+
+    @Test
+    public void mainHandSwitchInterruptsAMainHandAction() {
+        EquipmentActionHands<String, Object> hands = new EquipmentActionHands<>();
+        hands.start(ACTOR, C4, MAIN);
+        assertFalse(hands.running(ACTOR, OFF));
+    }
+
+    @Test
+    public void runningIsScopedToTheActorAndForgottenOnEnd() {
+        EquipmentActionHands<String, Object> hands = new EquipmentActionHands<>();
+        hands.start(OTHER, HEALTHSHOT, OFF);
+        assertFalse(hands.running(ACTOR, OFF));
+        hands.end(OTHER, HEALTHSHOT);
+        assertFalse(hands.running(OTHER, OFF));
     }
 }

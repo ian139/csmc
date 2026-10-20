@@ -111,14 +111,16 @@ public final class EquipmentClient {
         int slot = player.getInventory().selected;
         boolean switched = slot != lastSlot || held.getItem() != lastItem;
         if (switched) {
-            CachedEquipmentSounds.stopTimeline(player.getId());
-            EquipmentHud.clearUse();
+            // A main-hand switch interrupts only main-hand cues; the server keeps an off-hand inject/plant running
+            // across it, so that action's timeline and HUD stay.
+            CachedEquipmentSounds.stopTimeline(player.getId(), InteractionHand.MAIN_HAND);
+            if (!ACTION_HANDS.running(player.getId(), InteractionHand.OFF_HAND)) EquipmentHud.clearUse();
             String id = CachedGunRendering.equipmentId(held.getItem());
             if ("defuse_kit".equals(id)) {
                 CachedEquipmentSounds.play(player.getId(), id, "equip", player.getX(), player.getEyeY(),
                         player.getZ(), CachedEquipmentSounds.HANDLING_RANGE);
             } else if (id != null) {
-                CachedEquipmentSounds.timeline(player.getId(), id, "draw", 0, 0);
+                CachedEquipmentSounds.timeline(player.getId(), InteractionHand.MAIN_HAND, id, "draw", 0, 0);
             }
             lastSlot = slot;
             lastItem = held.getItem();
@@ -178,9 +180,12 @@ public final class EquipmentClient {
         Item item = "healthshot".equals(id) ? EquipmentRegistry.HEALTHSHOT : EquipmentRegistry.C4;
         switch (payload.event()) {
             case "start" -> {
-                CachedEquipmentSounds.stopTimeline(owner);
-                CachedEquipmentSounds.timeline(owner, id, "use", seconds, 0);
-                animate(entity, item, ACTION_HANDS.start(owner, item, hand(entity, item)), seconds, 0);
+                InteractionHand hand = ACTION_HANDS.start(owner, item, hand(entity, item));
+                // An untracked actor's hand is unknown; its cues would follow nothing, so main hand is as good.
+                InteractionHand cueHand = hand == null ? InteractionHand.MAIN_HAND : hand;
+                CachedEquipmentSounds.stopTimeline(owner, cueHand);
+                CachedEquipmentSounds.timeline(owner, cueHand, id, "use", seconds, 0);
+                animate(entity, item, hand, seconds, 0);
                 if (self) EquipmentHud.use(kind, 0, seconds);
             }
             case "progress" -> {
@@ -189,8 +194,10 @@ public final class EquipmentClient {
                 if (self) EquipmentHud.use(kind, payload.progress(), seconds);
             }
             case "cancel" -> {
-                CachedEquipmentSounds.stopTimeline(owner);
-                CachedGunRendering.cancelEquipment(owner, ACTION_HANDS.end(owner, item), item);
+                InteractionHand hand = ACTION_HANDS.end(owner, item);
+                if (hand == null) CachedEquipmentSounds.stopTimeline(owner);
+                else CachedEquipmentSounds.stopTimeline(owner, hand);
+                CachedGunRendering.cancelEquipment(owner, hand, item);
                 if (self) EquipmentHud.clearUse();
             }
             case "complete" -> {

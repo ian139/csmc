@@ -30,6 +30,14 @@ public final class EquipmentActionHands<H, I> {
         return hands.remove(new Action(actor, item));
     }
 
+    /** Whether {@code actor} has a server-confirmed action running in {@code hand}. */
+    public boolean running(int actor, H hand) {
+        for (Map.Entry<Action, H> entry : hands.entrySet()) {
+            if (entry.getKey().actor == actor && entry.getValue().equals(hand)) return true;
+        }
+        return false;
+    }
+
     public void clear() {
         hands.clear();
     }

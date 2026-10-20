@@ -8,7 +8,7 @@ The player-skeleton movement curves are procedural CS-like approximations, not C
 
 `ThirdPersonPoseApplier` resolves each provider into main-hand-relative coordinates, applies `MovementLayer`, then runs `PoseSmoother` before mirroring onto the actual dominant arm. Each entity has independent angles, velocities, weights, and timestamps. The exact critically damped spring uses a 20 rad/s frequency, bounded 100 ms frame steps, shortest angular paths, and endpoint-crossing protection. First appearance seeds arm angles from that player's current vanilla model with zero pose weight. Item switches retain velocity; cancellation holds the last requested angles while smoothly reducing weight to vanilla. Body yaw and head pitch offsets also fade. Equal timestamps do not advance the spring. Disconnect, entity unload, sleeping/spectating, and entering first-person owner view clear the relevant state.
 
-Vanilla animation continues to run each frame, including while a pose fades out. The smoother never caches a shared model's vanilla pose as another player's initial state.
+Vanilla animation continues to run each frame, including while a pose fades out. The smoother never caches a shared model's vanilla pose as another player's initial state. Final arm composition linearly interpolates the smoother's already-unwrapped angle branch; it does not choose a fresh shortest branch against moving vanilla angles, avoiding half-turn snaps at fractional weights.
 
 `HeldItemPoseCorrection` publishes only the currently applied player's smoothed main-arm weight and actual arm/head angles for held-item render adapters. It is cleared before each model pose and on lifecycle cleanup; it never changes item transforms itself.
 
@@ -20,7 +20,7 @@ The client `MovementLayer.apply(PoseContext, PoseFrame)` is the shared entry poi
 
 ## Behavioural tests
 
-Main-source JUnit tests cover spring convergence, bounded endpoints, entity isolation, target replacement and cancellation, vanilla seeding, lifecycle clearing, timestamp handling, walk amount bounds, airborne speed response, crouch compensation, and landing decay. They use synthetic `PoseFrame` values, not a production fallback provider; no client classpath change is required.
+Main-source JUnit tests cover spring convergence, bounded endpoints, entity isolation, target replacement and cancellation, vanilla seeding, lifecycle clearing, timestamp handling, walk amount bounds, airborne speed response, crouch compensation, and landing decay. Final-composition regressions cover a held pose at −2.8 radians while vanilla crosses 0.340 → 0.343 radians, both at half weight and during fade-out. They use synthetic `PoseFrame` values, not a production fallback provider; no client classpath change is required.
 
 ## Opt-in runtime observer
 

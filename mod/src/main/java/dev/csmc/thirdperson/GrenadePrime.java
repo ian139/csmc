@@ -4,15 +4,21 @@ import dev.csmc.grenade.GrenadeThrow;
 import dev.csmc.item.GrenadeItem;
 import dev.csmc.network.GrenadePrimePayload;
 import dev.csmc.network.PlayerActionStatePayload;
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityWorldChangeEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.EntityTrackingEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.server.MinecraftServer;
@@ -21,10 +27,12 @@ import net.minecraft.server.level.ServerPlayer;
 /**
  * Server relay of grenade prime/cancel/throw visuals to tracking players ({@link GrenadePrimeState} decides what is
  * accepted). Primes arrive as untrusted {@link GrenadePrimePayload}s; accepted throws are reported by
- * {@link GrenadeThrow#handle} through {@link #thrown}. Never affects gameplay.
+ * {@link GrenadeThrow#handle} through {@link #thrown}. A player that starts tracking a primed actor receives the
+ * current prime; respawning or changing world silently ends the prime. Never affects gameplay.
  */
 public final class GrenadePrime {
     private static final Map<UUID, GrenadePrimeState> STATES = new ConcurrentHashMap<>();
+    private static final PendingSnapshots<ServerPlayer> PENDING = new PendingSnapshots<>();
     private static boolean initialized;
 
     private GrenadePrime() {}
@@ -37,15 +45,28 @@ public final class GrenadePrime {
         ServerPlayNetworking.registerGlobalReceiver(GrenadePrimePayload.TYPE,
                 (payload, context) -> receive(context.player(), payload.primed()));
         ServerTickEvents.END_SERVER_TICK.register(GrenadePrime::tick);
+        // Fabric fires START_TRACKING before the entity spawn packet; deliver at tick end so the client knows the id.
+        EntityTrackingEvents.START_TRACKING.register((entity, observer) -> {
+            if (entity instanceof ServerPlayer actor) PENDING.add(observer, actor.getUUID());
+        });
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, source) -> {
             if (entity instanceof ServerPlayer player) {
                 GrenadePrimeState state = STATES.remove(player.getUUID());
                 if (state != null && state.cancel() == GrenadePrimeState.Result.CANCEL) cancel(player);
             }
         });
-        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> STATES.remove(newPlayer.getUUID()));
+        // The client resets its grenade input on respawn/world change without a cancel; never keep a stale prime.
+        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> forgetPrime(newPlayer));
+        ServerEntityWorldChangeEvents.AFTER_PLAYER_CHANGE_WORLD.register(
+                (player, origin, destination) -> forgetPrime(player));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> STATES.remove(handler.player.getUUID()));
-        ServerLifecycleEvents.SERVER_STOPPED.register(server -> STATES.clear());
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> reset());
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> reset());
+    }
+
+    private static void reset() {
+        STATES.clear();
+        PENDING.clear();
     }
 
     /** Ends {@code player}'s prime without a cancel and tells trackers the grenade was thrown at {@code strength}. */
@@ -84,6 +105,23 @@ public final class GrenadePrime {
                     player.getMainHandItem().getItem()));
             if (state.idle(now)) entries.remove();
         }
+        // After revalidation, so a prime cancelled this tick is never sent to a new observer.
+        PENDING.flush(STATES, (observer, actorId) -> sendPrime(server, observer, actorId));
+    }
+
+    private static void sendPrime(MinecraftServer server, ServerPlayer observer, UUID actorId) {
+        ServerPlayer actor = server.getPlayerList().getPlayer(actorId);
+        if (actor != null && !actor.isRemoved() && !observer.hasDisconnected()
+                && PlayerLookup.tracking(actor).contains(observer)
+                && ServerPlayNetworking.canSend(observer, PlayerActionStatePayload.TYPE)) {
+            ServerPlayNetworking.send(observer,
+                    new PlayerActionStatePayload(actor.getId(), PlayerActionStatePayload.GRENADE_PRIME, 0));
+        }
+    }
+
+    private static void forgetPrime(ServerPlayer player) {
+        GrenadePrimeState state = STATES.get(player.getUUID());
+        if (state != null) state.forgetPrime();
     }
 
     private static boolean valid(ServerPlayer player) {
@@ -100,5 +138,32 @@ public final class GrenadePrime {
 
     private static void cancel(ServerPlayer player) {
         ThirdPersonState.broadcast(player, PlayerActionStatePayload.GRENADE_CANCEL, 0);
+    }
+
+    /**
+     * Observer/actor pairs that started tracking since the last flush. A flush hands each pair whose actor is primed
+     * right now to the sender, so only the new observer gets the current prime; unprimed actors send nothing.
+     */
+    static final class PendingSnapshots<T> {
+        private final List<T> observers = new ArrayList<>();
+        private final List<UUID> actors = new ArrayList<>();
+
+        void add(T observer, UUID actor) {
+            observers.add(observer);
+            actors.add(actor);
+        }
+
+        void flush(Map<UUID, GrenadePrimeState> states, BiConsumer<T, UUID> sendPrime) {
+            for (int i = 0; i < observers.size(); i++) {
+                GrenadePrimeState state = states.get(actors.get(i));
+                if (state != null && state.primed()) sendPrime.accept(observers.get(i), actors.get(i));
+            }
+            clear();
+        }
+
+        void clear() {
+            observers.clear();
+            actors.clear();
+        }
     }
 }

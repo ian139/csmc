@@ -7,8 +7,9 @@ import dev.csmc.grenade.GrenadeThrow;
  * untrusted client prime/cancel requests: a prime is accepted only while the caller reports a valid holder (alive,
  * not a spectator, grenade in the main hand) and at most {@value #MAX_PRIMES} times per {@value #WINDOW_TICKS}
  * ticks; a repeated prime of the same held slot/item keeps the original prime time. Cancellation is never rate
- * limited, so a primed state cannot go stale. A primed state ends on cancel, throw, or a tick that finds the holder
- * invalid or holding a different slot/item. Purely visual: gameplay throws never depend on this state.
+ * limited, so a primed state cannot go stale. A primed state ends on cancel, throw, a tick that finds the holder
+ * invalid or holding a different slot/item, or {@link #forgetPrime} when the holder's entity was replaced (respawn)
+ * or moved to another world. Purely visual: gameplay throws never depend on this state.
  */
 public final class GrenadePrimeState {
     public static final int MAX_PRIMES = 4;
@@ -74,6 +75,14 @@ public final class GrenadePrimeState {
 
     /** An accepted gameplay throw ends the prime without a cancel (the throw broadcast supersedes it). */
     public void thrown() {
+        clear();
+    }
+
+    /**
+     * The holder respawned or changed world: observers of the old entity already discarded its prime, so end it
+     * without a cancel. The rate history is kept; the next prime, even of the same slot/item, is a fresh one.
+     */
+    public void forgetPrime() {
         clear();
     }
 

@@ -19,7 +19,8 @@ public final class ThirdPersonPoses {
     /** Clears {@code out} and lets the first applicable provider fill it; returns false when none applies. */
     public static boolean resolve(PoseContext context, PlayerPose out) {
         out.clear();
-        for (PoseProvider provider : PROVIDERS) {
+        for (int i = 0, n = PROVIDERS.size(); i < n; i++) {
+            PoseProvider provider = PROVIDERS.get(i);
             if (provider.applies(context)) {
                 provider.pose(context, out);
                 return true;

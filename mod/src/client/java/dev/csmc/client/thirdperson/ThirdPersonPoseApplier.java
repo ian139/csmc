@@ -2,12 +2,12 @@ package dev.csmc.client.thirdperson;
 
 import dev.csmc.client.thirdperson.blend.MovementLayer;
 import dev.csmc.client.thirdperson.blend.HeldItemPoseCorrection;
+import dev.csmc.thirdperson.blend.PoseAngles;
 import dev.csmc.thirdperson.blend.PoseSmoother;
 import dev.csmc.thirdperson.blend.PoseFrame;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 
 /** Builds the {@link PoseContext}, resolves a provider and blends its pose onto the vanilla-posed model. */
@@ -97,9 +97,8 @@ public final class ThirdPersonPoseApplier {
 
     private static void blend(net.minecraft.client.model.geom.ModelPart arm, float x, float y, float z, float weight) {
         if (weight <= 0F) return;
-        float w = Mth.clamp(weight, 0F, 1F);
-        arm.xRot += w * (float) Math.IEEEremainder(x - arm.xRot, Math.PI * 2.0);
-        arm.yRot += w * (float) Math.IEEEremainder(y - arm.yRot, Math.PI * 2.0);
-        arm.zRot += w * (float) Math.IEEEremainder(z - arm.zRot, Math.PI * 2.0);
+        arm.xRot = PoseAngles.blend(arm.xRot, x, weight);
+        arm.yRot = PoseAngles.blend(arm.yRot, y, weight);
+        arm.zRot = PoseAngles.blend(arm.zRot, z, weight);
     }
 }

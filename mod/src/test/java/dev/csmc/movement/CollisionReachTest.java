@@ -17,7 +17,7 @@ public class CollisionReachTest {
         for (CsMovementParams preset : new CsMovementParams[] {CsMovementParams.COMPETITIVE, CsMovementParams.BHOP,
                 CsMovementParams.SURF}) {
             double reach = MovementResolve.collisionReach(0.0, WeaponData.MAX_ALLOWED_SPEED, preset, step, duck);
-            // 2 × 2000 u/s over 1/20 s = 200 u = 12.5 blocks, plus jump, gravity, step, duck and margin.
+            // 2 × 2000 u/s over 1/20 s = 200 u (CsUnits.toBlocks), plus jump, gravity, step, duck and margin.
             assertTrue("reach " + reach, reach < 18.0);
             double cells = Math.pow(2.0 * reach + 1.0, 3);
             assertTrue("cells per tick " + cells, cells < 60_000.0);

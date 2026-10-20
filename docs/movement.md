@@ -55,7 +55,7 @@ effects scale it. Movement inaccuracy (Ballistics) rescales the measured speed b
 Weapon `max_speed` and the protocol's held-speed value share the finite, positive, at-most-2,000 units/s
 domain. Invalid balance overrides are rejected before installation. Mode-off updates always disable CS movement,
 regardless of their unused held-speed value. The bound also caps the per-tick collision-collection radius
-(`MovementResolve.collisionReach`: about 17 blocks for a stationary player at 2,000 units/s with shipped presets).
+(`MovementResolve.collisionReach`: under 18 blocks for a stationary player at 2,000 units/s with the shipped presets, as asserted by `CollisionReachTest`).
 
 ## How it fits Minecraft (and LAN/server validation)
 

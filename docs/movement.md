@@ -159,7 +159,7 @@ mark strafe end
 quit
 ```
 
-Running (example used for this packet, port 25891, dedicated run dir): an init script redirects loom's
+Running (generic example; choose your own port and a dedicated run dir): an init script redirects loom's
 `runServer`/`runClient` (`workingDir`, `--username`, `--quickPlayMultiplayer localhost:<port>`, the properties
 above); `server.properties`: `online-mode=false`, `server-port=<port>`, `level-type=minecraft:flat`. Then
 `./gradlew runServer --init-script init.gradle -PmoveRole=server` and

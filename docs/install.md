@@ -60,7 +60,7 @@ The pack carries no personal configuration: choose your own volume, controls and
 
 1. Install Java 21 and the Fabric installer (the server runbook pins installer `1.1.2`). Install Fabric Loader
    `0.19.5` for Minecraft `1.21.1` in your launcher.
-2. Build the JAR once, from the repository root (this example selects Homebrew's Java 21 on macOS; any Java 21 works):
+2. Build the JAR once, from the `mod/` directory (this example selects Homebrew's Java 21 on macOS; any Java 21 works):
 
    ```sh
    cd mod
@@ -145,7 +145,7 @@ Exit status is nonzero if any requested weapon is incomplete. The exporter still
 ### Export modes
 
 The first run above exports firearms. The other content types are **separate modes**; do not combine `--arms`,
-`--gloves`, `--knives`, `--grenades`, `--equipment`, `--skins`, `--icons` or `--gun-clips` in one invocation. Run them in
+`--gloves`, `--knives`, `--grenades`, `--equipment`, `--skins`, `--icons`, `--sounds` or `--gun-clips` in one invocation. Run them in
 this order (the full sequence for a complete export; modes later in the list read records written by earlier ones):
 
 ```sh
@@ -219,6 +219,7 @@ Check exporter results, not just directory existence. Missing VPK chunks or fail
 - To force a refresh of one weapon, delete its entries (`models/<id>/` and `sounds/<id>/`) under the cache root, then re-run with `--weapons <id>`.
 - To refresh the data files, delete `data/weapons.vdata` and `data/surfaceproperties_game.txt`, then re-run.
 - To refresh skins after a CS2 update, rerun `--skins`; unchanged decoded textures are reused.
+- To add the AWP and SSG 08 scope sounds to an existing cache, run `python3 tools/export-cs2-assets --sounds --weapons awp,ssg08`.
 
 ## Join and verify
 

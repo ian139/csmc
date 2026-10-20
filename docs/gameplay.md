@@ -110,6 +110,7 @@ All 36 firearms are covered: 18 pistol-ammo guns (10 pistols, 7 SMGs, the taser)
 
 - **F:** inspect the held gun or knife; fire, reload and slot changes cancel it. In first person with viewmodel clips, CS2's own inspect clip plays; otherwise (and for other players) the 2.5-second movement is procedural, because CS2 world-model inspect clips are static.
 - **Use key / right-click:** cycle scope levels. AWP uses 40°/10°; SSG 08 uses 40°/15°. Reload, slot changes and world changes clear zoom. Bolt-action weapons temporarily unzoom and restore the previous level after cycling.
+- **Scope sounds:** the AWP and SSG 08 play CS2's scope-in sound when you enter or change zoom level and the scope-out sound when you leave the scope, for manual zoom changes only. Automatic unzoom/rezoom around bolt cycles and weapon switches is silent. The SSG 08 uses the canonical ZoomOut sound definition because its vdata points both directions to Zoom. Older caches need `python3 tools/export-cs2-assets --sounds --weapons awp,ssg08`.
 - Scoped aim uses alternate weapon accuracy and movement values. The client transitions FOV and sensitivity, hides hands and draws a scope overlay.
 - Generated recoil is 25% stronger than the initial implementation: magnitude-to-degrees scale is 0.025 instead of 0.02. Seeded directions remain unchanged; explicitly supplied measured patterns retain their exact degrees. This is still an approximation, not 1:1 CS:GO recoil.
 

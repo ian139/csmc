@@ -10,25 +10,24 @@ gameplay is still being integrated. Read each command before running it and adap
 
 ## 1. Reference host and decisions to make
 
-The table records the machine this runbook was written against (inspected read-only); substitute your own values. Placeholders used throughout: `<server>.<tailnet>.ts.net` is the host's MagicDNS name, `<tailscale-ip>` its Tailscale IPv4, `<user>` the SSH user, `<lan-interface>` and `<server-lan-ip>` the LAN interface and address, and `<router-ip>` the gateway.
+The table lists what you need to know about your host before starting. Placeholders used throughout: `<server>.<tailnet>.ts.net` is the host's MagicDNS name, `<tailscale-ip>` its Tailscale IPv4, `<user>` the SSH user, `<lan-interface>` and `<server-lan-ip>` the LAN interface and address, and `<router-ip>` the gateway.
 
-| Item | Observed / selected |
+| Item | Value / requirement |
 |---|---|
 | Server | `<server>.<tailnet>.ts.net` |
 | Tailscale IPv4 | `<tailscale-ip>` |
 | Working SSH route | `ssh -o StrictHostKeyChecking=yes <user>@<server>.<tailnet>.ts.net` |
-| OS | Ubuntu 26.04 LTS, x86_64 |
-| CPU / RAM | Ryzen 5 2600; approximately 15 GiB RAM, 10 GiB available at inspection |
-| Storage | Approximately 48 GB free on root/NVMe; a separate HDD is also present |
+| OS | 64-bit Linux with systemd (this guide uses Ubuntu commands) |
+| CPU / RAM | 4+ cores; 8 GiB+ RAM recommended (the server runs with `-Xmx4G`) |
+| Storage | A few GB free for the server, world and backups |
 | LAN interface / address | Wi-Fi `<lan-interface>`, DHCP `<server-lan-ip>/24` |
 | Gateway | `<router-ip>` |
-| Game port | Java Edition **TCP 25565**, unoccupied at inspection |
-| Host firewall | UFW active; privileged rules were not readable |
-| Java | Not installed. APT offers `openjdk-21-jre-headless` |
-| Existing workloads | Monitoring containers are running; do not replace their firewall, services, or storage |
-| Known host issue | `systemd-networkd-wait-online.service` failed; do not mask/reset it as part of Minecraft setup |
+| Game port | Java Edition **TCP 25565**, unoccupied |
+| Host firewall | Check your firewall (UFW etc.) before opening anything |
+| Java | Java 21 (for example `openjdk-21-jre-headless` from APT, or a Temurin 21 JRE) |
+| Existing workloads | Do not replace the firewall, services or storage of anything already running on the host |
 
-The reference host was reached over SSH with the MagicDNS hostname and an existing known-host entry. Do not disable host-key checks or substitute an untrusted IP-key pairing. Tailscale SSH can request a browser reauthentication check; complete that normally if requested. Administrative setup needs interactive sudo; do not assume passwordless sudo or modify the existing privileged wrappers.
+Reach the host over SSH with its MagicDNS hostname and an existing known-host entry. Do not disable host-key checks or substitute an untrusted IP-key pairing. Tailscale SSH can request a browser reauthentication check; complete that normally if requested. Administrative setup needs interactive sudo; do not assume passwordless sudo or modify existing privileged wrappers.
 
 Before executing this runbook, fill in:
 

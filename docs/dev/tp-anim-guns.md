@@ -6,7 +6,7 @@ CS2 exports contain weapon world-model clips and first-person viewmodel/arm clip
 
 Weapon world-model shoot/reload/inspect clips continue through `CachedGunRendering` unchanged, including the server's reload timing. Its one read-only `thirdPersonCue(entityId, weapon)` accessor lets the adapter observe the existing sound/inspect receiver's playback identity, original receipt timestamp and cancellation, without registering a duplicate network receiver. `Playback` only adds the `TimedGunCue` interface over fields it already contains. The adapter samples on the next client tick/render but preserves the event's original start time, so re-tracking an entity never restarts its old action.
 
-The held-weapon layer also compensates the cached item's hanging-arm basis by the actual applied arm elevation and claim weight, preserving head aim. It reads `blend.HeldItemPoseCorrection` after the smoothed pose is applied; unclaimed players, off-hand items and first person receive no correction. Knives share this correction after observer runtime exposed the same raised-arm issue, retaining their existing authored upward blade tip. This is an item-only third-person adjustment, not a change to `GunTransforms`. The callback/helper from the blend packet is a required integration dependency.
+The held-weapon layer also compensates the cached item's hanging-arm basis by the actual applied arm elevation and claim weight, preserving head aim. It reads `blend.HeldItemPoseCorrection` after the smoothed pose is applied; unclaimed players, off-hand items and first person receive no correction. Knives share this correction after observer runtime exposed the same raised-arm issue, retaining their existing authored upward blade tip. This is an item-only third-person adjustment, not a change to `GunTransforms`. The callback/helper from the blend change is a required integration dependency.
 
 ## Actions
 
@@ -22,4 +22,4 @@ The held-weapon layer also compensates the cached item's hanging-arm basis by th
 - Dry fire: the gun event protocol has FIRE, RELOAD_START/END/CANCEL and DRAW, but no dry-fire event; no third-person dry-fire motion is triggered.
 - `fire_alt`: no alternate-fire gun event or corresponding action is fed to this provider. Revolver alternate fire is not newly implemented.
 - Silencer attach/detach: no gameplay/event state transition is available, so no third-person attach/detach motion is synthesized. Suppressed weapon variants retain their existing models and sounds.
-- These unavailable actions are also absent from `GunClipChooser.ACTIONS`; this packet does not claim to enable otherwise unused exported clips or alter first-person behavior.
+- These unavailable actions are also absent from `GunClipChooser.ACTIONS`; this work does not claim to enable otherwise unused exported clips or alter first-person behavior.

@@ -46,6 +46,12 @@ public final class GunPoseMath {
         };
     }
 
+
+    /** ItemInHandLayer reverses local X via its 180-degree Y turn; compensate only the actual raised pose. */
+    public static float heldItemCorrection(float armX, float headPitch, float weight) {
+        float raised = Math.max(0, Math.min((float) (Math.PI / 2), headPitch - armX));
+        return -raised * Math.max(0, Math.min(1, weight));
+    }
     /** Both arms track pitch; the support hand crosses inwards onto the foregrip/pistol hand. */
     public static void sample(Grip grip, float pitch, boolean scoped, Action action, double progress, Pose out) {
         boolean pistol = grip == Grip.PISTOL;

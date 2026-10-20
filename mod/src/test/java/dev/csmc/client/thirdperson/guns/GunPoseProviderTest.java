@@ -81,4 +81,12 @@ public class GunPoseProviderTest {
         assertEquals(.1, GunPoseMath.duration(GunPoseMath.action("fire"), 0, .1, 1), 0);
         assertEquals(.8, GunPoseMath.duration(GunPoseMath.action("draw"), 0, .1, .8), 0);
     }
+
+    @Test public void itemCorrectionFollowsAppliedElevationAndClaimWeight() {
+        assertEquals(0, GunPoseMath.heldItemCorrection(-1.46f, 0, 0), 0);
+        assertEquals(-1.46f, GunPoseMath.heldItemCorrection(-1.46f, 0, 1), .00001f);
+        assertEquals(-.25f, GunPoseMath.heldItemCorrection(-.5f, 0, .5f), .00001f);
+        assertEquals(-1.46f, GunPoseMath.heldItemCorrection(-2.06f, -.6f, 1), .00001f);
+        assertEquals(-(float) (Math.PI / 2), GunPoseMath.heldItemCorrection(-2, 0, 1), .00001f);
+    }
 }

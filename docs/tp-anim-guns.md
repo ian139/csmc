@@ -6,6 +6,8 @@ CS2 exports contain weapon world-model clips and first-person viewmodel/arm clip
 
 Weapon world-model shoot/reload/inspect clips continue through `CachedGunRendering` unchanged, including the server's reload timing. Its one read-only `thirdPersonCue(entityId, weapon)` accessor lets the adapter observe the existing sound/inspect receiver's playback identity and cancellation, without registering a duplicate network receiver. This samples receipt on the next client tick/render (at most one client tick late), rather than modifying viewmodel state.
 
+The held-gun layer also compensates the cached item's hanging-arm basis by the actual applied arm elevation and claim weight, preserving head aim. It reads `blend.HeldItemPoseCorrection` after the smoothed pose is applied; unclaimed players, off-hand items and first person receive no correction. This is an item-only third-person adjustment, not a change to `GunTransforms`. The callback/helper from the blend packet is a required integration dependency.
+
 ## Actions
 
 - Idle/aim: rifle, SMG, sniper, shotgun and pistol silhouettes; server-polled scope tightens a long gun against the shoulder. Scope changes go to trackers and the actor (F5); newly tracked players receive current scope after spawn.

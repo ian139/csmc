@@ -89,4 +89,16 @@ public class GunPoseProviderTest {
         assertEquals(-1.46f, GunPoseMath.heldItemCorrection(-2.06f, -.6f, 1), .00001f);
         assertEquals(-(float) (Math.PI / 2), GunPoseMath.heldItemCorrection(-2, 0, 1), .00001f);
     }
+
+    @Test public void cancelRemovesReloadOffsetsOnTheNextSample() {
+        Pose reused = new Pose();
+        GunPoseMath.sample(Grip.RIFLE, 0, false, Action.RELOAD, .4, reused);
+        assertTrue(reused.leftX > -1);
+        GunPoseMath.sample(Grip.RIFLE, 0, false, GunPoseMath.action(null), .4, reused);
+        Pose idle = pose(Grip.RIFLE, 0, false, Action.NONE, .4);
+        assertEquals(idle.leftX, reused.leftX, 0);
+        assertEquals(idle.leftY, reused.leftY, 0);
+        assertEquals(idle.rightX, reused.rightX, 0);
+        assertEquals(idle.rightZ, reused.rightZ, 0);
+    }
 }

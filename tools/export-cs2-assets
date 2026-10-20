@@ -615,6 +615,53 @@ def export_icons(cache, manifest_path, fingerprint, run, vpk_path):
                                                                        if missing else ''))
 
 
+def export_equipment_clips(weapon, record, cache, run):
+    """Export recovered equipment clips and their compiled, normalized event timelines."""
+    import cs2_equipment
+    record['kind'] = 'equipment'
+    record['equipment_schema'] = 1
+    record['viewmodel_animations'] = dict(cs2_equipment.ANIMATIONS[weapon])
+    record['viewmodel_clips'] = {}
+    record['viewmodel_markers'] = {}
+    record['viewmodel_note'] = ('Separate clips use the shared character viewmodel skeleton and equipment weapon skeleton.'
+                                if cs2_equipment.CLIPS[weapon] else 'Passive equipment; no dedicated first-person clips exist.')
+    world_clips = record.get('models', {}).get('world', {}).get('clips', [])
+    if weapon == 'c4':
+        record['worldmodel_animations'] = {'planted': 'planted'} if 'planted' in world_clips else {}
+    clips_dir = cache / 'models' / weapon / 'clips'
+    for name, source in cs2_equipment.clip_sources(weapon).items():
+        clips_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            with tempfile.TemporaryDirectory(prefix='.clips-', dir=clips_dir) as work:
+                output = Path(work) / (name + '.gltf')
+                run(['--vpk_filepath', source, '-d', '--gltf_export_format', 'gltf',
+                     '--gltf_export_animations', '-o', str(output)], weapon + '-' + name)
+                details = validate_gltf(output)
+                compiled = run(['--vpk_filepath', source, '--block', 'DATA'], weapon + '-' + name + '-markers')
+                seconds = cs2_equipment.duration(compiled)
+                if seconds <= 0 or not details['clips']:
+                    raise ValueError('clip has no animation duration')
+                markers = cs2_equipment.markers(compiled)
+                for path in Path(work).iterdir():
+                    if path.is_file():
+                        path.replace(clips_dir / path.name)
+            record['viewmodel_clips'][name] = {
+                'file': str((clips_dir / (name + '.gltf')).relative_to(cache)),
+                'animation': details['clips'][0], 'source': source, 'duration_seconds': seconds}
+            record['viewmodel_markers'][name] = markers
+        except (OSError, ValueError, RuntimeError, KeyError, IndexError, struct.error) as error:
+            record['errors'].append('viewmodel clip ' + name + ': ' + str(error))
+
+
+def input_plan(equipment):
+    """(CLI source, decompiled file name, log name) per input. Equipment reads only its sound events, always into private storage."""
+    if equipment:
+        return [('soundevents/game_sounds_weapons.vsndevts_c', 'game_sounds_weapons.vsndevts', 'equipment-sound-events')]
+    return [('scripts/weapons.vdata_c', 'weapons.vdata', 'weapons-data'),
+            ('scripts/surfaceproperties_game.txt', 'surfaceproperties_game.txt', 'surface-data'),
+            ('soundevents/game_sounds_weapons.vsndevts_c', 'game_sounds_weapons.vsndevts', 'sound-events')]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--vpk', default='~/csmc-assets/cs2/game/csgo/pak01_dir.vpk')
@@ -625,13 +672,14 @@ def main():
     parser.add_argument('--grenades', action='store_true', help='export the six grenade world models and grenade-only audio actions')
     parser.add_argument('--skins', action='store_true', help='export paint-kit inputs and index only (no model/audio export); includes knife finishes')
     parser.add_argument('--knives', action='store_true', help='export the 22 knife world models, viewmodel clips and knife-only audio actions')
+    parser.add_argument('--equipment', action='store_true', help='export healthshot, C4 and passive defuse kit models, equipment clips, authored markers and audio')
     parser.add_argument('--arms', action='store_true', help='export first-person arms, sleeves and default gloves to models/arms (needs knife clips for the joint report)')
     parser.add_argument('--gun-clips', action='store_true', help='export firearm viewmodel clips into existing firearm records (models/<id>/clips)')
     parser.add_argument('--gloves', action='store_true', help='export the 8 glove viewmodel meshes to models/gloves and baked glove finishes to skins (needs --skins data, knife clips, numpy and Pillow)')
     parser.add_argument('--icons', action='store_true', help='rasterize CS2 equipment icons for exported weapons to icons/<id>.png (white silhouettes for the ammo HUD; needs numpy and Pillow)')
     args = parser.parse_args()
-    if sum((args.grenades, args.skins, args.knives, args.arms, args.gun_clips, args.gloves, args.icons)) > 1:
-        parser.error('--grenades, --knives, --arms, --gun-clips, --gloves, --icons and --skins are separate export modes')
+    if sum((args.grenades, args.skins, args.knives, args.equipment, args.arms, args.gun_clips, args.gloves, args.icons)) > 1:
+        parser.error('--grenades, --knives, --equipment, --arms, --gun-clips, --gloves, --icons and --skins are separate export modes')
     vpk, cli, cache = (Path(value).expanduser().resolve() for value in (args.vpk, args.cli, args.cache))
     repo = Path(__file__).resolve().parent.parent
     if cache == repo or cache.is_relative_to(repo):
@@ -663,10 +711,11 @@ def main():
     manifest = previous
     manifest.setdefault('weapons', {})
     record_sources = manifest.setdefault('record_sources', {})
-    for key, value in manifest['weapons'].items():
-        record_sources.setdefault(key, value.get('source', previous_source))
-    manifest['source'] = fingerprint
-    manifest['updated_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    if not args.equipment:
+        for key, value in manifest['weapons'].items():
+            record_sources.setdefault(key, value.get('source', previous_source))
+        manifest['source'] = fingerprint
+        manifest['updated_at'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     ffmpeg = shutil.which('ffmpeg')
     encoder_options = []
     if ffmpeg:
@@ -677,7 +726,9 @@ def main():
             encoder_options = ['-c:a', 'vorbis', '-strict', '-2', '-ac', '2', '-q:a', '5']
         else:
             ffmpeg = None
-    manifest['audio_format'] = 'ogg' if ffmpeg else 'wav'
+    audio_format = 'ogg' if ffmpeg else 'wav'
+    if not args.equipment:
+        manifest['audio_format'] = audio_format
     if not ffmpeg:
         print('WARNING: ffmpeg with a Vorbis encoder is unavailable; preserving WAV/MP3 audio. Install ffmpeg yourself and rerun for OGG.', file=sys.stderr)
 
@@ -708,10 +759,18 @@ def main():
     if args.icons:
         return export_icons(cache, manifest_path, fingerprint, run, vpk)
 
-    decompile('scripts/weapons.vdata_c', cache / 'data/weapons.vdata', 'weapons-data')
-    decompile('scripts/surfaceproperties_game.txt', cache / 'data/surfaceproperties_game.txt', 'surface-data')
-    decompile('soundevents/game_sounds_weapons.vsndevts_c', cache / 'data/game_sounds_weapons.vsndevts', 'sound-events')
-    data = blocks((cache / 'data/weapons.vdata').read_text())
+    if args.equipment:
+        # Equipment decompiles only its sound events into a private temporary directory; shared data/* is never written.
+        with tempfile.TemporaryDirectory(prefix='.equipment-inputs-', dir=cache) as work:
+            for source, name, log in input_plan(True):
+                decompile(source, Path(work) / name, log)
+            sound_events = blocks((Path(work) / 'game_sounds_weapons.vsndevts').read_text())
+        data = {}
+    else:
+        for source, name, log in input_plan(False):
+            decompile(source, cache / 'data' / name, log)
+        data = blocks((cache / 'data/weapons.vdata').read_text())
+        sound_events = blocks((cache / 'data/game_sounds_weapons.vsndevts').read_text())
     all_weapons = {key[7:]: value for key, value in data.items()
                    if key.startswith('weapon_') and key != 'weapon_base' and not key.endswith('_prefab')}
     firearm_types = {'WEAPONTYPE_PISTOL', 'WEAPONTYPE_RIFLE', 'WEAPONTYPE_SUBMACHINEGUN',
@@ -730,7 +789,11 @@ def main():
         if unknown:
             parser.error('unknown firearm IDs: ' + ', '.join(sorted(unknown)))
         return export_gun_clips_mode(cache, manifest_path, vpk, run, firearms, chosen)
-    if args.grenades:
+    if args.equipment:
+        import cs2_equipment
+        from cs2_equipment import sound_selection
+        weapons = {key: 'm_szWorldModel = "' + source + '"' for key, source in cs2_equipment.MODELS.items()}
+    elif args.grenades:
         from cs2_grenades import ACTIONS, GRENADE_ALIASES, sound_selection
         weapons = {key: body for key, body in all_weapons.items() if key in GRENADE_ALIASES}
     elif args.knives:
@@ -754,7 +817,6 @@ def main():
     unknown = set(selected) - weapons.keys()
     if unknown:
         parser.error('unknown weapon IDs: ' + ', '.join(sorted(unknown)))
-    sound_events = blocks((cache / 'data/game_sounds_weapons.vsndevts').read_text())
     sound_archives = {}
     if args.grenades:
         from cs2_skins import Vpk
@@ -768,7 +830,7 @@ def main():
     for weapon in selected:
         begin = time.monotonic()
         old = manifest['weapons'].get(weapon, {})
-        if record_sources.get(weapon) == fingerprint and old.get('status') == 'ok' and old.get('audio_format') == manifest['audio_format']:
+        if record_sources.get(weapon) == fingerprint and old.get('status') == 'ok' and old.get('audio_format') == audio_format:
             try:
                 for model in old['models'].values():
                     validate_gltf(cache / model['file'])
@@ -778,7 +840,16 @@ def main():
                     raise ValueError('missing audio')
                 for clip in old.get('viewmodel_clips', {}).values():
                     validate_gltf(cache / clip['file'])
-                if not (args.knives or args.grenades or cs2_guns.viewmodel_cache_ok(old)):
+                if args.equipment:
+                    if (old.get('kind') != 'equipment' or old.get('equipment_schema') != 1
+                            or old.get('viewmodel_animations') != cs2_equipment.ANIMATIONS[weapon]):
+                        raise ValueError('equipment metadata incomplete')
+                    if set(old.get('viewmodel_clips', {})) != set(cs2_equipment.CLIPS[weapon]):
+                        raise ValueError('equipment clip set incomplete')
+                    for name, clip in old.get('viewmodel_clips', {}).items():
+                        if clip.get('duration_seconds', 0) <= 0 or name not in old.get('viewmodel_markers', {}):
+                            raise ValueError('equipment timing metadata incomplete')
+                elif not (args.knives or args.grenades or cs2_guns.viewmodel_cache_ok(old)):
                     raise ValueError('viewmodel clips incomplete')
                 skipped += 1
                 print(weapon + ': cached', flush=True)
@@ -792,7 +863,7 @@ def main():
             fields = {**string_fields(data[base]), **fields}
         world = fields.get('m_szWorldModel')
         view = fields.get('m_szViewModel') or fields.get('m_szModel')
-        record = {'models': {}, 'sound_files': [], 'errors': [], 'audio_format': manifest['audio_format'],
+        record = {'models': {}, 'sound_files': [], 'errors': [], 'audio_format': audio_format,
                   'source': fingerprint,
                   'worldmodel_source': world, 'viewmodel_source': view,
                   'viewmodel_note': 'No separate viewmodel field in vdata' if not view else 'See exported mesh/node names for arm geometry'}
@@ -827,10 +898,12 @@ def main():
                     details['source'] = source
                     record['models'][role] = details
                     if role == 'world':
-                        record['animations'] = {} if args.grenades or args.knives else animation_map(details['clips'])
+                        record['animations'] = {} if args.grenades or args.knives or args.equipment else animation_map(details['clips'])
             except (OSError, ValueError, RuntimeError, KeyError, struct.error) as error:
                 record['errors'].append(role + ' model: ' + str(error))
-        if args.knives:
+        if args.equipment:
+            export_equipment_clips(weapon, record, cache, run)
+        elif args.knives:
             record['kind'] = 'knife'
             stem = Path(world).parent.name if world else weapon
             folder = cs2_knives.clip_folder(stem, clip_entries)
@@ -873,9 +946,9 @@ def main():
                 record['errors'].extend('viewmodel: ' + error for error in record['viewmodel_errors'])
                 record['errors'].extend('viewmodel missing action: ' + action for action in record['viewmodel_missing_actions'])
         sound_errors = []
-        if args.grenades or args.knives:
+        if args.grenades or args.knives or args.equipment:
             chosen, sound_errors = sound_selection(weapon, sound_events)
-            actions = ACTIONS
+            actions = cs2_equipment.SOUNDS[weapon] if args.equipment else ACTIONS
         else:
             prefixes = {name.split('.', 1)[0].lower() for name in re.findall(r'soundevent:"([^"]+)"', body)
                         if name.lower().startswith('weapon_')}
@@ -990,7 +1063,8 @@ def main():
         print(weapon + ': ' + record['status'] + ' (' + str(record['elapsed_seconds']) + 's)', flush=True)
     summary = {'selected': len(selected), 'cached': skipped, 'failed': len(failures),
                'elapsed_seconds': round(time.monotonic() - started, 3), 'failures': failures}
-    manifest['last_run'] = summary
+    if not args.equipment:
+        manifest['last_run'] = summary
     save_json(manifest_path, manifest)
     print(json.dumps(summary, indent=2))
     return 1 if failures else 0

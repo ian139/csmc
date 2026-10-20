@@ -1,5 +1,6 @@
 package dev.csmc.client.render;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.csmc.CsmcMod;
@@ -23,8 +24,9 @@ import net.minecraft.resources.ResourceLocation;
 
 /**
  * Opaque/cutout glTF layer with CS-style specular shine ({@code csmc:rendertype_csmc_shine}), plus the per-finish
- * {@code shine.json} lookup. Shine adds no textures: each finish is three scalars, set as the shader's
- * {@code ShineParams} uniform by its render type, so the skin texture pool budgets are unchanged.
+ * {@code shine.json} lookup. Per-texel roughness/metalness/wear exposure come from the body's shine mask
+ * ({@link SkinTextures#shineMask}, counted in the skin texture budget); the finish's paint scalars and wear are the
+ * shader's {@code ShineParams} uniform, set by its render type.
  */
 public final class ShineLayer {
     private static final ResourceLocation SHADER_ID = CsmcMod.id("rendertype_csmc_shine");
@@ -43,7 +45,8 @@ public final class ShineLayer {
     private static final RenderStateShard.ShaderStateShard SHADER_STATE =
             new RenderStateShard.ShaderStateShard(() -> shader);
 
-    private record Key(ResourceLocation texture, boolean doubleSided, ShineParams shine) { }
+    private record Key(ResourceLocation texture, boolean doubleSided, ShineParams shine, ResourceLocation mask,
+                       int wearStep) { }
 
     private static final class Holder {
         volatile Optional<ShineParams> value = Optional.empty();
@@ -95,13 +98,17 @@ public final class ShineLayer {
         return holder;
     }
 
-    /** Cached shine layer for {@code texture}; culls back faces unless {@code doubleSided}. */
-    public static RenderType get(ResourceLocation texture, boolean doubleSided, ShineParams shine) {
-        return TYPES.computeIfAbsent(new Key(texture, doubleSided, shine), ShineLayer::create);
+    /**
+     * Cached shine layer for {@code texture} with the body's {@code mask} bound as {@code Sampler3}; culls back faces
+     * unless {@code doubleSided}. {@code wearStep} is the finish's wear in 1/32 steps, or -1 for the unskinned weapon,
+     * whose surface comes from the mask alone.
+     */
+    public static RenderType get(ResourceLocation texture, boolean doubleSided, ShineParams shine, ResourceLocation mask,
+                                 int wearStep) {
+        return TYPES.computeIfAbsent(new Key(texture, doubleSided, shine, mask, wearStep), ShineLayer::create);
     }
 
     private static RenderType create(Key key) {
-        ShineParams shine = key.shine();
         RenderType.CompositeState state = RenderType.CompositeState.builder()
                 .setShaderState(SHADER_STATE)
                 .setTextureState(new RenderStateShard.TextureStateShard(key.texture(), false, false))
@@ -109,7 +116,7 @@ public final class ShineLayer {
                 .setCullState(key.doubleSided() ? RenderStateShard.NO_CULL : RenderStateShard.CULL)
                 .setLightmapState(RenderStateShard.LIGHTMAP)
                 .setOverlayState(RenderStateShard.OVERLAY)
-                .setLayeringState(new ShineUniformShard(shine))
+                .setLayeringState(new ShineUniformShard(key.shine(), key.mask(), key.wearStep()))
                 .createCompositeState(true);
         return RenderType.create(
                 key.doubleSided() ? "csmc_shine_no_cull" : "csmc_shine",
@@ -121,14 +128,15 @@ public final class ShineLayer {
                 state);
     }
 
-    /** Layering slot is unused by entity layers; it carries the per-finish uniform upload. */
+    /** Layering slot is unused by entity layers; it carries the mask binding and per-finish uniform upload. */
     private static final class ShineUniformShard extends RenderStateShard.LayeringStateShard {
-        ShineUniformShard(ShineParams shine) {
+        ShineUniformShard(ShineParams shine, ResourceLocation mask, int wearStep) {
             super("csmc_shine_params", () -> {
+                RenderSystem.setShaderTexture(3, mask);
                 ShaderInstance current = shader;
                 if (current != null) {
-                    current.safeGetUniform("ShineParams")
-                            .set(shine.roughness(), shine.metalness(), shine.pearlescence(), 1f);
+                    current.safeGetUniform("ShineParams").set(shine.roughness(), shine.metalness(),
+                            shine.pearlescence(), wearStep < 0 ? -1f : wearStep / 32f);
                 }
             }, () -> { });
         }

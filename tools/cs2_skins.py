@@ -198,6 +198,9 @@ SHINE_SCHEMA = 1
 GRENADES = {'hegrenade', 'flashbang', 'smokegrenade', 'molotov', 'incgrenade', 'decoy'}
 # Paint styles CS2 lays over bare metal (anodized candy coats: Fade, Doppler, Marble Fade, ...).
 METALLIC_STYLES = {4, 5, 6}
+# Multicolour anodized coats (Doppler, Fade, Marble Fade) visibly change hue as the weapon turns in CS2.
+CANDY_STYLES = {5, 6}
+CANDY_PEARLESCENCE = 0.35
 # Unskinned finishes: CS2's default weapon materials are worn painted metal; knives are polished steel.
 DEFAULT_SHINE = {'gun': {'roughness': 0.55, 'metalness': 0.45, 'pearlescence': 0.0},
                  'knife': {'roughness': 0.3, 'metalness': 0.9, 'pearlescence': 0.0}}
@@ -216,7 +219,8 @@ def shine_params(params, effective_style):
 
     `g_vPaintMetalness` holds one metalness per paint colour slot; the strongest slot wins. Anodized styles are
     clear coats over bare metal, so they are at least 0.8 metallic. `g_flPearlescentScale` is the paint shader's
-    view-angle hue shift (Doppler/Fade use about 1-6); it is normalised to 0..1 by dividing by 6.
+    view-angle hue shift (Doppler/Fade use about 1-6); it is normalised to 0..1 by dividing by 6. Multicolour
+    anodized coats are at least CANDY_PEARLESCENCE so their angle-dependent colour reads in Minecraft's lighting.
     """
     metal = params.get('g_vPaintMetalness')
     metalness = max((_clamp(v) for v in metal), default=0.0) if isinstance(metal, list) else _clamp(metal)
@@ -224,27 +228,96 @@ def shine_params(params, effective_style):
         metalness = max(metalness, 0.8)
     roughness = _clamp(params.get('g_flPaintRoughness', 0.6), 0.04, 1.0)
     pearl = _clamp(abs(_clamp(params.get('g_flPearlescentScale', 0.0), -100, 100)) / 6.0)
+    if effective_style in CANDY_STYLES:
+        pearl = max(pearl, CANDY_PEARLESCENCE)
     return {'shine_schema': SHINE_SCHEMA, 'roughness': round(roughness, 4), 'metalness': round(metalness, 4),
             'pearlescence': round(pearl, 4), 'style': effective_style}
 
 
-def refresh_shine(cache):
-    """Adds shine.json beside every published params.json and a `_default/shine.json` per weapon.
+SHINE_MASK_EDGE = 512
 
-    Only new shine.json files are written; params.json, inputs and every other cache record stay untouched.
+
+def shine_mask_name(mesh_set):
+    """File of one body's mask in `skins/<weapon>/_default/`; the client reads it for the mesh set it draws."""
+    return f'shine_mask_{mesh_set}.png'
+
+
+def primary_orms(model_dir, weapon):
+    """Mesh set (`body_legacy`, `body_hd`, ...) -> ORM image of its painted atlas: the base-colour texture drawing the
+    most vertices in that set, as the renderer picks it. glTF ORM packs roughness in G and metalness in B."""
+    gltf = model_dir / f'{weapon}.gltf'
+    if not gltf.is_file():
+        return {}
+    model = json.loads(gltf.read_text())
+    textures, images, accessors = model.get('textures', []), model.get('images', []), model.get('accessors', [])
+    materials = model.get('materials', [])
+    counts, orm = collections.defaultdict(collections.Counter), {}
+    for mesh in model.get('meshes', []):
+        mesh_set = mesh.get('name', '').rsplit('.', 1)[-1]
+        for primitive in mesh.get('primitives', []):
+            pbr = materials[primitive['material']].get('pbrMetallicRoughness', {}) if 'material' in primitive else {}
+            color = pbr.get('baseColorTexture', {}).get('index')
+            if color is None:
+                continue
+            counts[mesh_set][color] += accessors[primitive['attributes']['POSITION']].get('count', 0)
+            rough = pbr.get('metallicRoughnessTexture', {}).get('index')
+            if rough is not None:
+                orm.setdefault(color, images[textures[rough]['source']].get('uri'))
+    result = {}
+    for mesh_set, colors in counts.items():
+        uri = orm.get(colors.most_common(1)[0][0])
+        if uri and (model_dir / uri).is_file():
+            result[mesh_set] = model_dir / uri
+    return result
+
+
+def shine_mask(orm_path, cavity_path, output, edge=SHINE_MASK_EDGE):
+    """Writes the weapon's per-texel shine mask in its painted-atlas UVs: R roughness and G metalness of the bare
+    weapon (ORM G/B), B paint-wear exposure (linear cavity red, where CS2 wear first bites through paint)."""
+    import numpy
+    from PIL import Image
+
+    with Image.open(orm_path) as source:
+        scale = min(1.0, edge / max(source.size))
+        size = (max(1, round(source.width * scale)), max(1, round(source.height * scale)))
+        orm = numpy.asarray(source.convert('RGB').resize(size, Image.BILINEAR))
+    mask = numpy.zeros(orm.shape, dtype=numpy.uint8)
+    mask[..., 0], mask[..., 1] = orm[..., 1], orm[..., 2]
+    if cavity_path is not None and cavity_path.is_file():
+        with Image.open(cavity_path) as cavity:
+            red = numpy.asarray(cavity.convert('RGB').resize(size, Image.BILINEAR))[..., 0] / 255.0
+        linear = numpy.where(red <= 0.04045, red / 12.92, ((red + 0.055) / 1.055) ** 2.4)
+        mask[..., 2] = numpy.round(linear * 255).astype(numpy.uint8)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temp = output.with_name(output.name + '.tmp')
+    Image.fromarray(mask, 'RGB').save(temp, format='PNG')
+    temp.replace(output)
+    return size
+
+
+def refresh_shine(cache):
+    """Adds shine.json beside every published params.json, plus `_default/shine.json` and one
+    `_default/shine_mask_<mesh set>.png` per gun/knife body. Only these shine files are written; params.json, inputs
+    and every other cache record stay untouched.
     """
     root = Path(cache) / 'skins'
     manifest = Path(cache) / 'manifest.json'
     kinds = {}
     if manifest.is_file():
         kinds = {k: v.get('kind') for k, v in json.loads(manifest.read_text()).get('weapons', {}).items()}
-    pairs = defaults = 0
+    pairs = defaults = masks = 0
+    cavities = {}
     for params_path in sorted(root.glob('*/*/params.json')):
         record = json.loads(params_path.read_text())
         if record.get('kind') == 'glove':
             continue
         effective = record.get('effective_style') or int(record.get('params', {}).get('F_PAINT_STYLE', 0)) + 1
         save(params_path.with_name('shine.json'), shine_params(record.get('params', {}), effective))
+        cavity = record.get('inputs', {}).get('cavity')
+        if cavity:
+            weapon = params_path.parent.parent.name
+            body = 'body_legacy' if record.get('legacy_model') or kinds.get(weapon) == 'knife' else 'body_hd'
+            cavities.setdefault((weapon, body), params_path.with_name(cavity))
         pairs += 1
     for weapon, kind in sorted(kinds.items()):
         if kind not in (None, 'gun', 'knife') or weapon in GRENADES or weapon.startswith('_'):
@@ -252,7 +325,10 @@ def refresh_shine(cache):
         values = DEFAULT_SHINE['knife' if kind == 'knife' else 'gun']
         save(root / weapon / '_default' / 'shine.json', {'shine_schema': SHINE_SCHEMA, **values, 'style': 0})
         defaults += 1
-    return {'pairs': pairs, 'defaults': defaults}
+        for mesh_set, orm in sorted(primary_orms(Path(cache) / 'models' / weapon, weapon).items()):
+            shine_mask(orm, cavities.get((weapon, mesh_set)), root / weapon / '_default' / shine_mask_name(mesh_set))
+            masks += 1
+    return {'pairs': pairs, 'defaults': defaults, 'masks': masks}
 
 
 def export_skins(vpk_path, cli, cache, selected='all'):

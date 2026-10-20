@@ -3,6 +3,7 @@ package dev.csmc.melee;
 import com.mojang.authlib.GameProfile;
 import dev.csmc.CsmcMod;
 import dev.csmc.item.KnifeItem;
+import dev.csmc.item.KevlarArmor;
 import dev.csmc.network.GunActionPayload;
 import dev.csmc.network.KnifeActionPayload;
 import dev.csmc.network.KnifeEventPayload;
@@ -390,8 +391,17 @@ public final class KnifeGameTests implements FabricGameTest {
         Husk husk = husk(helper, new Vec3(1.5, 1.0, 3.0), 180.0F);
         husk.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.IRON_CHESTPLATE));
         MeleeSystem.Attack attack = slash(player);
-        // 40 * 1.7 * 0.5 = 34 CS.
-        helper.assertTrue(Math.abs(attack.csDamage() - 34) < EPS, "armored slash " + attack);
+        // Iron gets half kevlar's reduction: 40 * (1 - .5 * (1 - 1.7 * .5)) = 37 CS.
+        helper.assertTrue(Math.abs(attack.csDamage() - 37) < EPS, "iron slash " + attack);
+        helper.assertValueEqual(husk.getItemBySlot(EquipmentSlot.CHEST).getDamageValue(), 1, "iron knife wear");
+        MeleeSystem.reset(player);
+        husk.setItemSlot(EquipmentSlot.CHEST, new ItemStack(KevlarArmor.VEST));
+        MeleeSystem.Attack kevlar = slash(player);
+        helper.assertTrue(Math.abs(kevlar.csDamage() - 34) < EPS, "kevlar slash " + kevlar);
+        helper.assertValueEqual(husk.getItemBySlot(EquipmentSlot.CHEST).getDamageValue(), 3, "kevlar knife wear");
+        MeleeSystem.reset(player);
+        husk.setItemSlot(EquipmentSlot.CHEST, new ItemStack(Items.STONE));
+        helper.assertTrue(Math.abs(slash(player).csDamage() - 40) < EPS, "nonarmor knife hit");
         remove(player);
         helper.succeed();
     }

@@ -9,6 +9,7 @@ import dev.csmc.gloves.GloveSlot;
 import dev.csmc.item.GloveItem;
 import dev.csmc.item.GunItem;
 import dev.csmc.item.KnifeItem;
+import dev.csmc.item.KevlarArmor;
 import dev.csmc.melee.KnifeStats;
 import dev.csmc.melee.MeleeSystem;
 import dev.csmc.network.GunActionPayload;
@@ -116,6 +117,8 @@ public final class CsmcMod implements ModInitializer {
                         output.accept(RIFLE_AMMO);
                         output.accept(SNIPER_AMMO);
                         output.accept(SHOTGUN_SHELLS);
+                        output.accept(KevlarArmor.VEST);
+                        output.accept(KevlarArmor.HELMET);
                         output.accept(SkinGameplay.WEAPON_SKIN);
                         output.accept(SkinGameplay.WEAPON_CASE);
                         output.accept(SkinGameplay.INVENTORY_WEAPON_CASE);
@@ -198,6 +201,7 @@ public final class CsmcMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        KevlarArmor.init();
         SkinGameplay.initialize();
         WeaponRegistry.register();
         Ballistics.register();

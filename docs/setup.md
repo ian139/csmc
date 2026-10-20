@@ -501,7 +501,7 @@ tools/export-cs2-assets --equipment --weapons c4   # subset of the three
 tools/export-cs2-assets --icons                    # afterward, as a separate run (needs numpy and Pillow)
 ```
 
-`--equipment` is an exclusive mode: combining it with `--grenades`, `--knives`, `--arms`, `--gun-clips`, `--gloves`, `--icons` or `--skins` is an error. Run `--icons` afterward so the HUD icons include these records. `defuse_kit` uses CS2's `defuser` icon (alias in `tools/cs2_icons.py`).
+`--equipment` is an exclusive mode: combining it with `--grenades`, `--knives`, `--arms`, `--gun-clips`, `--gloves`, `--icons` or `--skins` is an error. Run `--icons` afterward so the HUD icons include these records. `defuse_kit` uses CS2's `defuser` icon (alias in `tools/cs2_icons.py`). Equipment sound-event inputs are freshly decompiled in private temporary storage on each run, and shared `data/*` remains untouched.
 
 Cache layout under the cache root:
 

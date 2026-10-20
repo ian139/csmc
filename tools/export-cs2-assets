@@ -653,6 +653,15 @@ def export_equipment_clips(weapon, record, cache, run):
             record['errors'].append('viewmodel clip ' + name + ': ' + str(error))
 
 
+def input_plan(equipment):
+    """(CLI source, decompiled file name, log name) per input. Equipment reads only its sound events, always into private storage."""
+    if equipment:
+        return [('soundevents/game_sounds_weapons.vsndevts_c', 'game_sounds_weapons.vsndevts', 'equipment-sound-events')]
+    return [('scripts/weapons.vdata_c', 'weapons.vdata', 'weapons-data'),
+            ('scripts/surfaceproperties_game.txt', 'surfaceproperties_game.txt', 'surface-data'),
+            ('soundevents/game_sounds_weapons.vsndevts_c', 'game_sounds_weapons.vsndevts', 'sound-events')]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--vpk', default='~/csmc-assets/cs2/game/csgo/pak01_dir.vpk')
@@ -750,10 +759,18 @@ def main():
     if args.icons:
         return export_icons(cache, manifest_path, fingerprint, run, vpk)
 
-    decompile('scripts/weapons.vdata_c', cache / 'data/weapons.vdata', 'weapons-data')
-    decompile('scripts/surfaceproperties_game.txt', cache / 'data/surfaceproperties_game.txt', 'surface-data')
-    decompile('soundevents/game_sounds_weapons.vsndevts_c', cache / 'data/game_sounds_weapons.vsndevts', 'sound-events')
-    data = blocks((cache / 'data/weapons.vdata').read_text())
+    if args.equipment:
+        # Equipment decompiles only its sound events into a private temporary directory; shared data/* is never written.
+        with tempfile.TemporaryDirectory(prefix='.equipment-inputs-', dir=cache) as work:
+            for source, name, log in input_plan(True):
+                decompile(source, Path(work) / name, log)
+            sound_events = blocks((Path(work) / 'game_sounds_weapons.vsndevts').read_text())
+        data = {}
+    else:
+        for source, name, log in input_plan(False):
+            decompile(source, cache / 'data' / name, log)
+        data = blocks((cache / 'data/weapons.vdata').read_text())
+        sound_events = blocks((cache / 'data/game_sounds_weapons.vsndevts').read_text())
     all_weapons = {key[7:]: value for key, value in data.items()
                    if key.startswith('weapon_') and key != 'weapon_base' and not key.endswith('_prefab')}
     firearm_types = {'WEAPONTYPE_PISTOL', 'WEAPONTYPE_RIFLE', 'WEAPONTYPE_SUBMACHINEGUN',
@@ -800,7 +817,6 @@ def main():
     unknown = set(selected) - weapons.keys()
     if unknown:
         parser.error('unknown weapon IDs: ' + ', '.join(sorted(unknown)))
-    sound_events = blocks((cache / 'data/game_sounds_weapons.vsndevts').read_text())
     sound_archives = {}
     if args.grenades:
         from cs2_skins import Vpk

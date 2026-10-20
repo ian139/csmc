@@ -1,5 +1,13 @@
 """Run: python3 -m unittest discover -s tools -p 'test_*.py' (from payload/)."""
+import contextlib
+import io
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
 import unittest
+from unittest import mock
 
 import cs2_equipment
 
@@ -249,6 +257,72 @@ m_Events = [
                 'm_flStartTime = { m_flValue = 0.1 } m_flDuration = { m_flValue = 0.2 }')
         with self.assertRaisesRegex(ValueError, 'unterminated compiled clip event'):
             cs2_equipment.markers(text)
+
+
+EXPORTER = Path(__file__).resolve().parent / 'export-cs2-assets'
+SOUND_EVENTS = '"Healthshot.Success" = {\n"vsnd_files" = "sounds/items/healthshot_success.vsnd"\n}\n'
+
+
+def load_exporter():
+    """Import the extensionless exporter without running its CLI entry point."""
+    return runpy.run_path(str(EXPORTER), run_name='export_cs2_assets')
+
+
+class EquipmentInputPlanTest(unittest.TestCase):
+    def test_equipment_plans_only_private_sound_events(self):
+        self.assertEqual([('soundevents/game_sounds_weapons.vsndevts_c', 'game_sounds_weapons.vsndevts',
+                           'equipment-sound-events')], load_exporter()['input_plan'](True))
+
+    def test_shared_modes_keep_three_original_inputs(self):
+        self.assertEqual([
+            ('scripts/weapons.vdata_c', 'weapons.vdata', 'weapons-data'),
+            ('scripts/surfaceproperties_game.txt', 'surfaceproperties_game.txt', 'surface-data'),
+            ('soundevents/game_sounds_weapons.vsndevts_c', 'game_sounds_weapons.vsndevts', 'sound-events'),
+        ], load_exporter()['input_plan'](False))
+
+
+class EquipmentInputIsolationTest(unittest.TestCase):
+    def test_equipment_run_never_writes_shared_data(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            vpk = root / 'pak01_dir.vpk'
+            vpk.write_bytes(b'')
+            cli = root / 'Source2Viewer-CLI'
+            cli.write_text('#!/bin/sh\n')
+            cli.chmod(0o755)
+            cache = root / 'cache'
+            shared = cache / 'data' / 'weapons.vdata'
+            shared.parent.mkdir(parents=True)
+            shared.write_text('sentinel')
+            commands = []
+
+            def fake_run(command, **_):
+                commands.append(list(command))
+                if 'soundevents/game_sounds_weapons.vsndevts_c' in command:
+                    Path(command[command.index('-o') + 1]).write_text(SOUND_EVENTS)
+                return subprocess.CompletedProcess(command, 0, stdout='')
+
+            argv = ['export-cs2-assets', '--equipment', '--vpk', str(vpk), '--cli', str(cli), '--cache', str(cache)]
+            with mock.patch.object(sys, 'argv', argv), \
+                    mock.patch('subprocess.run', side_effect=fake_run), \
+                    mock.patch('subprocess.check_output', return_value='test-version\n'), \
+                    mock.patch('shutil.which', return_value=None), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                load_exporter()['main']()
+
+            sources = [command[command.index('--vpk_filepath') + 1] for command in commands if '--vpk_filepath' in command]
+            self.assertNotIn('scripts/weapons.vdata_c', sources)
+            self.assertNotIn('scripts/surfaceproperties_game.txt', sources)
+            events = [command for command in commands if 'soundevents/game_sounds_weapons.vsndevts_c' in command]
+            self.assertEqual(1, len(events))
+            target = Path(events[0][events[0].index('-o') + 1])
+            self.assertTrue(target.parent.name.startswith('.equipment-inputs-'))
+            self.assertEqual(cache, target.parent.parent)
+            outputs = [Path(command[command.index('-o') + 1]) for command in commands if '-o' in command]
+            self.assertFalse(any(path.is_relative_to(cache / 'data') for path in outputs))
+            self.assertEqual('sentinel', shared.read_text())
+            self.assertEqual(['weapons.vdata'], sorted(path.name for path in (cache / 'data').iterdir()))
+            self.assertEqual([], list(cache.glob('.equipment-inputs-*')))
 
 
 if __name__ == '__main__':

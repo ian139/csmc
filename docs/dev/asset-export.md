@@ -35,6 +35,8 @@ Under `<cache>/skins/`:
 - `_sources/`: parsed material/composite documents.
 - `missing.json` and `filelist-missing.txt`: missing dependencies and a DepotDownloader filelist.
 
+- `<weapon>/<paint_kit>/shine.json` and `<weapon>/_default/shine.json` (unskinned guns and knives): `{shine_schema: 1, roughness, metalness, pearlescence, style}`. `roughness` is the kit's `g_flPaintRoughness` clamped to 0.04–1 (default 0.6); `metalness` is the largest `g_vPaintMetalness` slot, at least 0.8 for anodized styles 4–6 (Fade, Doppler, Marble Fade); `pearlescence` is `|g_flPearlescentScale| / 6` clamped to 0–1. Defaults: guns roughness 0.55 / metalness 0.45, knives 0.3 / 0.9. Gloves, grenades and equipment get none. `python3 tools/cs2_skins.py --shine [--cache DIR]` (also honours `CSMC_CACHE`) writes only these files into an existing cache, leaving every other record untouched; `--skins` writes them too. Clients treat a missing file or another `shine_schema` as matte.
+
 Raw RGBA channels are preserved: Source texture alpha often contains packed masks, not opacity. Each run refreshes item, localization and weapon metadata from the selected VPK. A pair is available only when the compositor's required inputs exist.
 
 ## Knife export (`--knives`)

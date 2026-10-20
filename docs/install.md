@@ -219,6 +219,7 @@ Check exporter results, not just directory existence. Missing VPK chunks or fail
 - To force a refresh of one weapon, delete its entries (`models/<id>/` and `sounds/<id>/`) under the cache root, then re-run with `--weapons <id>`.
 - To refresh the data files, delete `data/weapons.vdata` and `data/surfaceproperties_game.txt`, then re-run.
 - To refresh skins after a CS2 update, rerun `--skins`; unchanged decoded textures are reused.
+- To add skin shine to a cache exported before shine existed, run `python3 tools/cs2_skins.py --shine` (add `--cache <dir>` for a non-default cache). It writes only `skins/**/shine.json` (about a second); then press F3+T or restart the client.
 - To add the AWP and SSG 08 scope sounds to an existing cache, run `python3 tools/export-cs2-assets --sounds --weapons awp,ssg08`.
 
 ## Join and verify

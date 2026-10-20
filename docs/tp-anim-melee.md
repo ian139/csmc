@@ -23,3 +23,5 @@ The small grenade body-yaw accent keeps its canonical sign for left-handed playe
 ## Behavioral checks
 
 Pure main-source JUnit tests exercise knife event selection, attack envelopes, exact recovery, aim following, dual-arm symmetry, grenade timing/cancellation and server prime-state rate/cancellation transitions. Client adapters and observer visibility require the isolated two-client runtime scenario in addition to those math/state tests.
+
+The packet verification run compiled main/client sources and passed 222 JUnit tests plus all 173 required GameTests. These include existing gameplay regression coverage, not just the newly added pose/state tests.

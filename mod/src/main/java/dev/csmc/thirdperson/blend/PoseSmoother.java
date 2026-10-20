@@ -1,6 +1,5 @@
-package dev.csmc.client.thirdperson.blend;
+package dev.csmc.thirdperson.blend;
 
-import dev.csmc.client.thirdperson.PlayerPose;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 
 /** Render-thread-only, critically damped transitions. State belongs to an entity, never a shared player model. */
@@ -9,7 +8,7 @@ public final class PoseSmoother {
     private static final int CHANNELS = 10;
     private final Int2ObjectOpenHashMap<State> entities = new Int2ObjectOpenHashMap<>();
 
-    public void smooth(int entityId, double nowSeconds, PlayerPose target, PlayerPose vanilla, PlayerPose out) {
+    public void smooth(int entityId, double nowSeconds, PoseFrame target, PoseFrame vanilla, PoseFrame out) {
         State state = entities.get(entityId);
         if (state == null) {
             state = new State(nowSeconds, vanilla);
@@ -73,7 +72,7 @@ public final class PoseSmoother {
         private final double[] target = new double[CHANNELS];
         private double time;
 
-        private State(double now, PlayerPose vanilla) {
+        private State(double now, PoseFrame vanilla) {
             time = now;
             value[0] = vanilla.rightArmX;
             value[1] = vanilla.rightArmY;

@@ -263,6 +263,28 @@ public final class MovementGameTests implements FabricGameTest {
     }
 
     @GameTest(template = FabricGameTest.EMPTY_STRUCTURE)
+    public void heldSpeedDomainAndModeOffRoundTrip(GameTestHelper helper) {
+        RegistryAccess access = helper.getLevel().registryAccess();
+        try {
+            for (double speed : new double[] {20_000, 1_000_000}) {
+                MovementStatePayload decoded = roundTrip(access, new MovementStatePayload(CsMovementParams.SURF, speed));
+                helper.assertTrue(CsMovement.acceptClientState(decoded), "valid override speed applies: " + speed);
+                helper.assertTrue(CsMovement.clientHeldMaxSpeed() == speed, "speed round-trips");
+            }
+            helper.assertTrue(new MovementStatePayload(CsMovementParams.SURF, Math.nextUp(1_000_000.0))
+                    .validationError() != null, "over-bound speed rejected");
+            for (double speed : new double[] {20_000, Double.NaN, Double.POSITIVE_INFINITY, -1}) {
+                helper.assertTrue(CsMovement.acceptClientState(roundTrip(access, new MovementStatePayload(null, speed))),
+                        "mode off always applies regardless of unused speed: " + speed);
+                helper.assertTrue(CsMovement.clientParams() == null, "mode is off");
+            }
+        } finally {
+            CsMovement.setClientState(null, CsMovement.DEFAULT_MAX_SPEED);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE)
     public void bunchedCsMovePacketsAreAcceptedAndAbsurdOnesRejected(GameTestHelper helper) {
         ServerPlayer player = player(helper, new Vec3(0.5, 2.0, 0.5));
         player.setGameMode(GameType.SURVIVAL);

@@ -25,6 +25,7 @@
       "dev.csmc.gloves.GloveGameTests",
       "dev.csmc.equipment.EquipmentGameTests",
       "dev.csmc.surf.SurfRampGameTests",
+      "dev.csmc.surf.SurfCombatGameTests",
       "dev.csmc.surf.importer.SurfImportGameTests"
     ]
   },

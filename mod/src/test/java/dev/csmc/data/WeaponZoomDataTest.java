@@ -25,6 +25,16 @@ public class WeaponZoomDataTest {
     }
 
     @Test
+    public void maxSpeedIsBoundedForBothFireModes() {
+        assertEquals(1_000_000, parse(",\"max_speed\":1000000").maxSpeed(), 0);
+        assertEquals(20_000, parse(",\"max_speed\":20000").maxSpeed(), 0);
+        for (String members : List.of(",\"max_speed\":1000000.0001",
+                ",\"scoped\":{\"max_speed\":1000000.0001}")) {
+            assertThrows(JsonParseException.class, () -> parse(members));
+        }
+    }
+
+    @Test
     public void absentOrNullScopePreservesUnscopedDefaults() {
         for (String members : List.of("", ",\"zoom\":null,\"scoped\":null")) {
             WeaponData weapon = parse(members);

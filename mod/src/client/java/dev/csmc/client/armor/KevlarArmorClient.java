@@ -45,6 +45,18 @@ public final class KevlarArmorClient implements ClientModInitializer {
      */
     private static final float BODY_PIVOT = 14.0F / 16.0F;
     private static final float HEAD_PIVOT = 4.0F / 16.0F;
+    /**
+     * Vanilla draws a baby humanoid's head scaled by 1.5 / 2 and lifted 16 px, and its body scaled by 1 / 2 and lifted
+     * 24 px ({@code HumanoidModel} passes those values to {@code AgeableListModel}); the armor must follow, since the
+     * renderer bypasses {@code AgeableListModel.renderToBuffer}.
+     */
+    private static final float YOUNG_HEAD_SCALE = 0.75F;
+    private static final float YOUNG_HEAD_LIFT = 16.0F / 16.0F;
+    private static final float YOUNG_BODY_SCALE = 0.5F;
+    private static final float YOUNG_BODY_LIFT = 24.0F / 16.0F;
+    private static final Direction[] SIDES = Direction.values();
+    /** Only touched on the render thread; reseeded before every enumeration so quad order is deterministic. */
+    private static final RandomSource RANDOM = RandomSource.create(42L);
 
     @Override
     public void onInitializeClient() {
@@ -67,12 +79,17 @@ public final class KevlarArmorClient implements ClientModInitializer {
         VertexConsumer out = ItemRenderer.getArmorFoilBuffer(buffers,
                 RenderType.armorCutoutNoCull(TextureAtlas.LOCATION_BLOCKS), stack.hasFoil());
         poses.pushPose();
+        if (model.young) {
+            float scale = head ? YOUNG_HEAD_SCALE : YOUNG_BODY_SCALE;
+            poses.scale(scale, scale, scale);
+            poses.translate(0.0F, head ? YOUNG_HEAD_LIFT : YOUNG_BODY_LIFT, 0.0F);
+        }
         part.translateAndRotate(poses);
         poses.translate(0.5F, head ? HEAD_PIVOT : BODY_PIVOT, -0.5F);
         poses.scale(-1.0F, -1.0F, 1.0F);
-        RandomSource random = RandomSource.create(42L);
-        for (Direction side : Direction.values()) draw(poses, out, baked, side, random, light);
-        draw(poses, out, baked, null, random, light);
+        RANDOM.setSeed(42L);
+        for (Direction side : SIDES) draw(poses, out, baked, side, RANDOM, light);
+        draw(poses, out, baked, null, RANDOM, light);
         poses.popPose();
     }
 

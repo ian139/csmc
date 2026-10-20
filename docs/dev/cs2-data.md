@@ -1,10 +1,10 @@
 # CS2 data → Minecraft Fabric mod: research report
 
-Target: Counter-Strike 2 (Steam app 730), runtime-from-own-install, personal use. Fallback: CS:GO legacy. `cs16-data.md` is kept for reference only.
+Target: Counter-Strike 2 (Steam app 730), runtime-from-own-install, personal use. Fallback: CS:GO legacy.
 
-Labels: **[OBS]** read directly from a cited source this session. **[INF]** inference or memory, unverified. **[UNV]** could not be checked.
+Labels: **[OBS]** read directly from a cited source when this document was written. **[INF]** inference or memory, unverified. **[UNV]** could not be checked.
 
-Not reachable this session: developer.valvesoftware.com (Anubis wall), steamdb.info (403). Depot IDs therefore come from memory and are [INF].
+Not reachable when this document was written: developer.valvesoftware.com (Anubis wall), steamdb.info (403). Depot IDs therefore come from memory and are [INF].
 
 ---
 
@@ -43,7 +43,7 @@ DepotDownloader -app 730 -os windows -username YOU -remember-password \
 Why two steps: weapon models, textures and sounds are packed *inside* VPK chunks, so a filelist can only select whole VPK files, not individual assets. The `_dir.vpk` is the index. With it you can list exactly which chunk holds each wanted path [OBS: CLI `--vpk_dir` "print the archive index … of each file", command-line guide], then download only those chunks:
 ```sh
 Source2Viewer-CLI -i ~/csmc-assets/cs2/game/csgo/pak01_dir.vpk --vpk_dir \
-   --vpk_filepath "weapons/models/" > /tmp/weapon-files.txt      # shows archive index per file
+   --vpk_filepath "weapons/models/" > weapon-files.txt      # shows archive index per file
 # also list: sounds/weapons/, materials/models/weapons/, scripts/
 # build a filelist of the distinct pak01_NNN.vpk names, then:
 printf 'game/csgo/pak01_007.vpk\ngame/csgo/pak01_012.vpk\n' > ~/csmc-assets/filelist-chunks.txt   # example names
@@ -178,7 +178,7 @@ I could not verify exact constants for CS2 (the `3/pen*1.25` term is from memory
 | ammo_type | `m_iPrimaryAmmoType` or similar | not read [UNV] |
 
 ### Proposed contract changes
-1. Replace 1.6's `kickback` object (see cs16-data.md) with CS2's params, and add a precomputed pattern:
+1. Replace the CS 1.6-style `kickback` object with CS2's params, and add a precomputed pattern:
    ```json
    "recoil": {
      "angle": 0.0, "angle_variance": 70.0,
@@ -348,7 +348,7 @@ Recommended pipeline: DepotDownloader (`-filelist`) → Source2Viewer-CLI export
 10. Legal: whether glTF/WAV export counts as a prohibited derivative; whether a mod qualifies as "Fan Art"; Valve has no CS2 SDK terms.
 11. Licences/maintenance of Java glTF libraries (jglTF etc.) and GeckoLib conversion tooling were not checked.
 12. CS:GO legacy fallback (Source 1 `.mdl/.vtx/.vvd/.vtf`, VPK v1/2): not researched in this pass. Weapon script data would then come from `scripts/items/items_game.txt` and `scripts/weapon_*.txt`-style entries, with no maintained Java-native path found; use Crowbar/VPKEdit-class tools [INF, unchecked].
-13. Netcode/lag compensation: not requested this round; see `cs16-data.md` section 5 (GoldSrc) for the shared-seed and server-authoritative reasoning. CS2 uses sub-tick input, with `m_nSpreadSeed`/`m_nRecoilSeed` as shared seeds [INF].
+13. Netcode/lag compensation: not in scope so far. CS2 uses sub-tick input, with `m_nSpreadSeed`/`m_nRecoilSeed` as shared seeds [INF].
 
 
 ---
@@ -438,7 +438,7 @@ No community GLSL was copied or ported; exact unpublished shader/RNG behavior re
 - The 8 paintable gloves are `items_game` items with prefab `hands_paintable`: `studded_bloodhound_gloves` (5027), `sporty_gloves` (5030), `slick_gloves` (5031), `leather_handwraps` (5032), `motorcycle_gloves` (5033), `specialist_gloves` (5034), `studded_hydra_gloves` (5035), `studded_brokenfang_gloves` (4725). Their `model_player` is `agents/models/shared/arms/glove_<bloodhound|sporty|slick|handwrap|motorcycle|specialist|hydra|brokenfang>/…vmdl`, with the same `worldmodel`/`viewmodel` mesh pair as the default gloves. The `viewmodel` mesh has three primitives: `bare_arm_133` plus `glove_<x>_left` and `glove_<x>_right`. Both glove materials take the same paint, so they share one finish texture [INF].
 - Pairs: `panorama/images/econ/default_generated/<glove_id>_<kit>_light_png.vtex_c` names 94 glove×kit pairs (handwraps 12, moto 12, driver 20, specialist 19, sport 19, bloodhound/hydra/broken fang 4 each), every one a known paint kit. Glove kits are not in loot lists; many use ids ≥ 10000, which `--skins` skips.
 - No final finish textures exist in the VPK. CS2 composites glove finishes at runtime from layered shaders. Older kits (`gloves/paints/<kit>.vmat_c`, shader `csgo_customglove`) use `g_tLayerMask` (R/G/B = layers 2–4 over layer 1; alpha = 8-level tint id) with per-layer `g_tDetailN`/`g_fDetailScaleN` and 8 `g_vColorTintN`. The 22 `volatile_02` kits (`composite_material_path` → vcompmat whose `m_strResourceMaterial` is `items/assets/paintkits/volatile_02/<kit>.vmat`, shader `csgo_customglove_preview`) use `g_tLayerId`, `g_tTintId`, `g_tSurfaceN` with `g_vUvScaleN`, and `g_vId<N>Color`, plus `F_PATTERN`/`g_bId<N>Pattern` with `g_tPattern`. Some kits (`sporty_jaguar`) have only `gloves/paints/<kit>.vcompmat_c`, whose container material `gloves/textiles/<kit>.vmat` is the paint.
-- Chunks: the glove textures need `pak01_114`, `pak01_393`, `pak01_427` and `pak01_500` (the last holds the gloves' own default normal maps). Exporter details: setup.md "Glove export".
+- Chunks: the glove textures need `pak01_114`, `pak01_393`, `pak01_427` and `pak01_500` (the last holds the gloves' own default normal maps). Exporter details: [asset-export.md](asset-export.md) "Glove export".
 
 ### Gun viewmodel clips [OBS local VPK, 2026-10-19]
 - `weapons.vdata` has no animgraph field for guns; it names only `m_szAnimSkeleton` (`animation/skeletons/weapons/<skel>.vnmskel`). Clip selection lives in the viewmodel animgraphs: 33 variations `animation/graphs/viewmodel/viewmodel_gun.vnmgraph+<key>.vnmgraph_c` (keys such as `m4a1s`, `usp`, `five_seven`, `galil`, `ssg08`, `ssg08_legacy`) plus own graphs `viewmodel_gun_{cz75,elites,revolver}`. Each decompiles to KV3 text with `"animation/anims/viewmodel/.../*.vnmclip"` references and a link to its `viewmodel_inspects.vnmgraph+<key>` variation. 32 of the 36 graphs also reference `rifle_m249/idle_from_activity_m249`; negev, cz75, elites and revolver do not.
@@ -449,7 +449,7 @@ No community GLSL was copied or ported; exact unpublished shader/RNG behavior re
 ### Equipment clips and cache metadata
 - Owned equipment sources (`tools/cs2_equipment.py`): world models `weapons/models/healthshot/weapon_healthshot.vmdl`, `weapons/models/c4/weapon_c4.vmdl`, `weapons/models/defuser/defuser.vmdl`. Viewmodel clips live under `animation/anims/viewmodel/equipment/<id>/` (healthshot: `draw`, `idle`, `inject`; C4: `draw`, `idle`, `lookat01-03`, `plant`). The defuse kit has no dedicated first-person clips.
 - Clip durations come from the compiled clip's `m_flDuration` (`--block DATA`), not from the glTF accessor maxima, because glTF optimization zeroes constant idle channels. Marker times are compiled normalized fractions multiplied by that duration, not authoring frames.
-- Cache schema, record fields and the `--equipment` / `--icons` commands: setup.md "Equipment export (`--equipment`)".
+- Cache schema, record fields and the `--equipment` / `--icons` commands: [asset-export.md](asset-export.md) "Equipment export (`--equipment`)".
 - Legal posture: same as weapons (section 4).
 
 ### CS2 player agents [OBS paths, INF conclusions]

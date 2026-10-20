@@ -3,7 +3,7 @@
 CS:GO-style player movement for LAN multiplayer: Source `FullWalkMove` physics (ground friction/accelerate,
 air-accelerate strafing, bunny hopping, ramp surfing) running on the client for the local player, with the server
 validating positions with vanilla collision checks and a bounded CS-mode allowance for bunched movement packets.
-Physics and cited constants: `docs/movement-reference.md` (core).
+Physics and cited constants: `docs/dev/movement-reference.md` (core).
 Surf geometry: `docs/surf.md`. Code: `mod/src/main/java/dev/csmc/movement/` (rules, sync, server mixins) and
 `mod/src/client/java/dev/csmc/client/movement/` (local simulation, client mixins, dev harness).
 

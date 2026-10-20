@@ -14,7 +14,7 @@ Implemented as one `am_grass2` arena cell from the author's pinned VMF mapversio
 at 40 Hammer units per block, on a separate world/server. Geometry, native ramps,
 original Source1 prop measurements, Minecraft materials/grid deviations, and
 unverified Workshop-BSP/historical-model-version equality are documented in
-[setup](setup.md#workshop-1v1-am_grass2-and-nugget-trading). This is not a
+[arenas](../arenas.md#workshop-1v1-am_grass2-and-nugget-trading). This is not a
 pixel-identical art port.
 
 ## Glove skins (done)
@@ -25,7 +25,7 @@ pixel-identical art port.
 - [x] Investigate surf blocks/items or another collision/geometry approach that supports surfing in Minecraft.
 - [x] Investigate importing or adapting decompiled surf maps from user-provided, permitted files; decide whether direct map conversion or a comparable Minecraft-native method works better.
 
-Movement defaults off per world (`/gamerule csmcMovement`). See [movement](movement.md), [surf ramps](surf.md), and [permitted VMF imports](surf-import.md); real map files remain user-provided prerequisites.
+Movement defaults off per world (`/gamerule csmcMovement`). See [movement](../movement.md), [surf ramps](../surf.md), and [permitted VMF imports](surf-import.md); real map files remain user-provided prerequisites.
 
 ## Weapon icon and ammo HUD (done)
 - [x] Replace the temporary ammo action-bar readout with a compact, persistent bottom-right HUD while holding a gun, inspired only by the reference screenshot's ammo/icon area.

@@ -56,7 +56,7 @@ The algorithm reference is Valve's Source SDK 2013 multiplayer `gamemovement.cpp
 
 ### Fixed movement constants
 
-These are separate from the preset cvars. Sources below describe provenance, not a claim that all Source games have identical movement. For project-selected constants, the primary implementation is [`CsGameMovement.java`](../mod/src/main/java/dev/csmc/movement/physics/CsGameMovement.java) or [`CsUnits.java`](../mod/src/main/java/dev/csmc/movement/physics/CsUnits.java), rather than an invented external engine setting.
+These are separate from the preset cvars. Sources below describe provenance, not a claim that all Source games have identical movement. For project-selected constants, the primary implementation is [`CsGameMovement.java`](../../mod/src/main/java/dev/csmc/movement/physics/CsGameMovement.java) or [`CsUnits.java`](../../mod/src/main/java/dev/csmc/movement/physics/CsUnits.java), rather than an invented external engine setting.
 
 | Java constant / fixed rule | Value | Source / status |
 | --- | --- | --- |
@@ -74,7 +74,7 @@ These are separate from the preset cvars. Sources below describe provenance, not
 | `BUNNYJUMP_MAX_SPEED_FACTOR` | 1.1 (cap 286 u/s) | Same [community analysis][bhop-analysis]. The whole-vector scaling structure is [TF2 PreventBunnyJumping, lines 1086–1112][tf2-cap], whose own factor is **1.2**, not 1.1 |
 | `STAMINA_RANGE` | 100 | **Project-selected percentage representation**, informed by [ReGameDLL_CS's community CS 1.6 ground penalty][regame]; not a CS:GO implementation constant |
 | `STAMINA_REFERENCE_RATE` | 64 moves/s | **Project selection** matching the nominal competitive rate; time-normalisation structure is inspired by [ReGameDLL_CS][regame], whose ratio, stamina units and default reference setting differ |
-| `UNITS_PER_BLOCK` | 40 | **Project scale** in [`CsUnits`](../mod/src/main/java/dev/csmc/movement/physics/CsUnits.java), chosen so the [VDC's 72-unit standing height][dimensions] maps to Minecraft's 1.8 blocks; not a Valve cvar |
+| `UNITS_PER_BLOCK` | 40 | **Project scale** in [`CsUnits`](../../mod/src/main/java/dev/csmc/movement/physics/CsUnits.java), chosen so the [VDC's 72-unit standing height][dimensions] maps to Minecraft's 1.8 blocks; not a Valve cvar |
 | `TICKS_PER_SECOND` | 20 | [Mojang's Java 1.20.3 tick-command notes][minecraft-clock] document the default 20 Hz player clock; not a Source tick rate |
 
 ### Order of each substep
@@ -121,7 +121,7 @@ The lineage is [Quake II `CM_ClipBoxToBrush`, lines 989–1096][quake-clip]. **D
 
 There is no brush welding, convex-hull merging or seam teleport. Brushes retain their exact expanded solids, including arbitrary rotated/clipped intersections. At coincident contact, the tangent-sector coverage test resolves their local union boundary; it does not substitute a normal-approach heuristic for exposure. Exact bevel completion prevents individual edge expansions from protruding beyond the intended hull/brush sum. Split/whole fraction, normal and retained-velocity regressions cover floor/ramp approach ratios, reversed brush order, rotated large-coordinate geometry and multiple obliquely clipped neighbors. These are finite double-precision checks subject to the tolerances below, not an unconditional guarantee for arbitrarily degenerate input. Actual gaps or misaligned source geometry are not repaired.
 
-The following are **project-chosen implementation tolerances**, whose primary implementation is [`ConvexBrushWorld.java`](../mod/src/main/java/dev/csmc/movement/physics/ConvexBrushWorld.java). They are not Valve cvars and are not falsely attributed to Source:
+The following are **project-chosen implementation tolerances**, whose primary implementation is [`ConvexBrushWorld.java`](../../mod/src/main/java/dev/csmc/movement/physics/ConvexBrushWorld.java). They are not Valve cvars and are not falsely attributed to Source:
 
 | Constant / guard | Value | Purpose |
 | --- | --- | --- |

@@ -1,26 +1,34 @@
-# CSMC server hosting runbook
+# Hosting a CSMC server
 
-**Status: preparation only. Nothing in this guide has been deployed.** The host was inspected read-only on 2026-10-19. Commands below are for the eventual deployment, not instructions to run while gameplay is still being integrated. Main owns release freeze and any orderly stop of the development LAN.
+A runbook for hosting CSMC on a Linux machine: a Fabric 1.21.1 dedicated server that friends reach over Tailscale
+and, optionally, through router port forwarding. Players install the mod and export their own assets as described in
+[install.md](install.md); the arenas that run on a server are in [arenas.md](arenas.md).
 
-## 1. Target and remaining decisions
+**Status: preparation only; nothing in this guide has been deployed.** The reference host was inspected read-only on
+2026-10-19. Commands below are for the eventual deployment after the release is frozen, not instructions to run while
+gameplay is still being integrated. Read each command before running it and adapt the placeholders to your own host.
+
+## 1. Reference host and decisions to make
+
+The table records the machine this runbook was written against (inspected read-only); substitute your own values. Placeholders used throughout: `<server>.<tailnet>.ts.net` is the host's MagicDNS name, `<tailscale-ip>` its Tailscale IPv4, `<user>` the SSH user, `<lan-interface>` and `<server-lan-ip>` the LAN interface and address, and `<router-ip>` the gateway.
 
 | Item | Observed / selected |
 |---|---|
-| Server | `memorized-server.tail0047af.ts.net` |
-| Tailscale IPv4 | `100.119.223.108` |
-| Working SSH route | `ssh -o StrictHostKeyChecking=yes ian@memorized-server.tail0047af.ts.net` |
+| Server | `<server>.<tailnet>.ts.net` |
+| Tailscale IPv4 | `<tailscale-ip>` |
+| Working SSH route | `ssh -o StrictHostKeyChecking=yes <user>@<server>.<tailnet>.ts.net` |
 | OS | Ubuntu 26.04 LTS, x86_64 |
 | CPU / RAM | Ryzen 5 2600; approximately 15 GiB RAM, 10 GiB available at inspection |
 | Storage | Approximately 48 GB free on root/NVMe; a separate HDD is also present |
-| LAN interface / address | Wi-Fi `wlxc8d719c3b517`, DHCP `10.0.0.69/24` |
-| Gateway | `10.0.0.1` |
+| LAN interface / address | Wi-Fi `<lan-interface>`, DHCP `<server-lan-ip>/24` |
+| Gateway | `<router-ip>` |
 | Game port | Java Edition **TCP 25565**, unoccupied at inspection |
 | Host firewall | UFW active; privileged rules were not readable |
 | Java | Not installed. APT offers `openjdk-21-jre-headless` |
 | Existing workloads | Monitoring containers are running; do not replace their firewall, services, or storage |
 | Known host issue | `systemd-networkd-wait-online.service` failed; do not mask/reset it as part of Minecraft setup |
 
-The successful SSH connection used the MagicDNS hostname and an existing known-host entry. Do not disable host-key checks or substitute an untrusted IP-key pairing. Tailscale SSH can request a browser reauthentication check; complete that normally if requested. Administrative setup needs interactive sudo; do not assume passwordless sudo or modify the existing privileged wrappers.
+The reference host was reached over SSH with the MagicDNS hostname and an existing known-host entry. Do not disable host-key checks or substitute an untrusted IP-key pairing. Tailscale SSH can request a browser reauthentication check; complete that normally if requested. Administrative setup needs interactive sudo; do not assume passwordless sudo or modify the existing privileged wrappers.
 
 Before executing this runbook, fill in:
 
@@ -35,12 +43,12 @@ The server currently uses Wi-Fi. Prefer Ethernet for hosting; if switching inter
 ## 2. Connection model
 
 - **Administration:** SSH over Tailscale only. No router forwarding for SSH, RCON, Docker, databases, or monitoring.
-- **Private play:** friends on an authorized tailnet connection use `memorized-server.tail0047af.ts.net:25565` or `100.119.223.108:25565`. No router forwarding is needed. Tailnet access rules must permit game traffic; MagicDNS alone does not grant access.
+- **Private play:** friends on an authorized tailnet connection use `<server>.<tailnet>.ts.net:25565` or `<tailscale-ip>:25565`. No router forwarding is needed. Tailnet access rules must permit game traffic; MagicDNS alone does not grant access.
 - **Public play:** friends without Tailscale use the router's public IP/DNS on TCP 25565, forwarded to the server's reserved LAN address. Online authentication and an allowlist remain enabled.
 
-Tailscale addresses (`100.64.0.0/10`) are overlay addresses: **do not use `100.119.223.108` as the router's forwarding destination**. Do not enable Funnel, UPnP, DMZ hosting, subnet routing, exit nodes, or IP forwarding for this setup. This is a Java/Fabric server, not Bedrock; no UDP 19132 or UDP 25565 rule is required with query disabled.
+Tailscale addresses (`100.64.0.0/10`) are overlay addresses: **do not use `<tailscale-ip>` as the router's forwarding destination**. Do not enable Funnel, UPnP, DMZ hosting, subnet routing, exit nodes, or IP forwarding for this setup. This is a Java/Fabric server, not Bedrock; no UDP 19132 or UDP 25565 rule is required with query disabled.
 
-## 3. Freeze and stage the release on the Mac — later
+## 3. Freeze and stage the release on the build machine
 
 Current source pins, to recheck at release:
 
@@ -55,10 +63,10 @@ Current source pins, to recheck at release:
 
 Use the exact same reviewed CSMC JAR and compatible pinned dependencies on server and clients. Do not select artifacts with `*.jar`: source/dev/GameTest JARs are not production mods. Gradle and `runLanServer` are development tools, not a production service.
 
-Only after Main freezes the source, build the distributable and prepare a **private** staging directory:
+Only after the source is frozen, build the distributable and prepare a **private** staging directory:
 
 ```sh
-cd /Users/ian/Projects/csmc/mod
+cd mod   # from the repository root
 export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
 ./gradlew remapJar
 
@@ -88,16 +96,16 @@ The dedicated server needs these three private metadata exports to reproduce the
 - `data/surfaceproperties_game.txt`: penetration modifiers; missing file uses authored fallbacks.
 - `skins/index.json`: case pools, names, compatibility, rarity. Without it, catalog-backed case rolls have no eligible pool.
 
-It does **not** need models, textures, sounds, arms, PNGs, or client `.composited` thumbnails. Clients need their own complete matching export, including `manifest.json`, model/arm/glove assets, sound manifests/files, skin inputs/index, and case artwork. See [setup.md](setup.md). Existing clients are not guaranteed to have matching assets merely because they connect successfully.
+It does **not** need models, textures, sounds, arms, PNGs, or client `.composited` thumbnails. Clients need their own complete matching export, including `manifest.json`, model/arm/glove assets, sound manifests/files, skin inputs/index, and case artwork. See [install.md](install.md). Existing clients are not guaranteed to have matching assets merely because they connect successfully.
 
-Keep Valve exports private and outside the repository/public mod downloads. These instructions are not permission to redistribute game assets. Re-evaluate this split after glove/movement changes land: the current inspection predates those integrations.
+Keep Valve exports private and outside the repository/public mod downloads. These instructions are not permission to redistribute game assets. Re-evaluate this split whenever glove, movement or other features change what the server reads from the cache; it was last inspected before those integrations.
 
-## 4. Prepare the Linux host — later, interactive SSH
+## 4. Prepare the Linux host (interactive SSH)
 
 First recheck resources and current services; observed addresses/capacity can change:
 
 ```sh
-ssh -o StrictHostKeyChecking=yes ian@memorized-server.tail0047af.ts.net
+ssh -o StrictHostKeyChecking=yes <user>@<server>.<tailnet>.ts.net
 hostname
 cat /etc/os-release
 free -h
@@ -123,10 +131,10 @@ sudo install -d -o csmc -g csmc -m 0750 /srv/csmc/server /srv/csmc/cache /srv/cs
 
 Confirm Java reports major version 21. Start with `-Xms1G -Xmx4G`, view distance 8, simulation distance 6, and 8 player slots as conservative initial settings, **not measured capacity guarantees**. The host already uses swap and runs monitoring; don't allocate its entire available memory to Java. Tune using actual tick times and memory, not just the CPU core count.
 
-From the **Mac**, copy the private release into the SSH user's staging area (not directly into the live service):
+From the **build machine**, copy the private release into the SSH user's staging area (not directly into the live service):
 
 ```sh
-scp -r "$HOME/csmc-server-release" ian@memorized-server.tail0047af.ts.net:~/
+scp -r "$HOME/csmc-server-release" <user>@<server>.<tailnet>.ts.net:~/
 ```
 
 Back on the **server**, verify and install:
@@ -237,14 +245,14 @@ If needed after reviewing existing rules, add a narrow host rule without resetti
 sudo ufw allow in on tailscale0 to any port 25565 proto tcp
 ```
 
-From a permitted tailnet client: `nc -vz memorized-server.tail0047af.ts.net 25565`, then join using the real Fabric game client. A TCP check alone is not proof of mod/protocol compatibility.
+From a permitted tailnet client: `nc -vz <server>.<tailnet>.ts.net 25565`, then join using the real Fabric game client. A TCP check alone is not proof of mod/protocol compatibility.
 
 ### Router forwarding checklist
 
-1. In the authorized router's admin UI, reserve the server's LAN address. Current candidate is `10.0.0.69`; verify its NIC/address after Ethernet changes. Use its actual MAC from `ip link`, not a guessed address.
+1. In the authorized router's admin UI, reserve the server's LAN address. Current candidate is `<server-lan-ip>`; verify its NIC/address after Ethernet changes. Use its actual MAC from `ip link`, not a guessed address.
 2. Compare the router's **WAN IPv4** with the server's apparent public IPv4 (`curl -4 https://api.ipify.org`). The public response alone does not rule out CGNAT/double NAT. A WAN address in private ranges or `100.64.0.0/10`, or a mismatch, requires understanding the upstream router/ISP before forwarding. Keep using Tailscale if direct inbound IPv4 is unavailable.
 3. Add just one forward: **TCP external 25565 → reserved server LAN IP, TCP internal 25565**. Never target the Tailscale IP, select UDP unnecessarily, enable DMZ, or expose SSH/RCON.
-4. Review the host firewall. For the observed Wi-Fi interface and verified reserved IPv4, the rule is `sudo ufw allow in on wlxc8d719c3b517 to 10.0.0.69 port 25565 proto tcp`. Recheck both interface and IPv4 after Ethernet/DHCP changes. The explicit IPv4 destination avoids accidentally allowing public IPv6 traffic. Do not enable/reset UFW or change its default policies remotely as a side effect of this guide.
+4. Review the host firewall. For the observed Wi-Fi interface and verified reserved IPv4, the rule is `sudo ufw allow in on <lan-interface> to <server-lan-ip> port 25565 proto tcp`. Recheck both interface and IPv4 after Ethernet/DHCP changes. The explicit IPv4 destination avoids accidentally allowing public IPv6 traffic. Do not enable/reset UFW or change its default policies remotely as a side effect of this guide.
 5. Publish a public DNS A record/DDNS name if desired, pointing to the public WAN IP. The tailnet MagicDNS name is not a public endpoint for non-Tailscale players. Review existing IPv6 exposure separately: omitting an AAAA record does not block access by literal IPv6. Enable IPv6 gameplay/firewall rules and publish AAAA only as a deliberate separate decision; IPv6 does not use the IPv4 port-forward rule.
 6. Test from **outside the home LAN with Tailscale disabled**, e.g. a separate connection/mobile hotspot: `nc -vz YOUR_PUBLIC_IP_OR_DNS 25565`, then join with the same Fabric/CSMC build and an allowlisted authenticated account. A home-network-only test may be affected by NAT loopback and does not establish public reachability.
 7. Verify a non-allowlisted account is refused, game actions synchronize between two real clients, and SSH/monitoring remain private. Router UI steps cannot be made model-specific until its model and admin access are known.
@@ -253,7 +261,7 @@ From a permitted tailnet client: `nc -vz memorized-server.tail0047af.ts.net 2556
 
 Every player needs Minecraft Java 1.21.1, Java 21, Fabric Loader 0.19.5, Fabric API 0.116.17+1.21.1 and the **exact frozen CSMC JAR**. Use a real authenticated launcher profile, not `./gradlew runLanClient1/2`. Reuse an existing modded profile only after checking its mod versions and config.
 
-Each player follows [setup.md](setup.md) for a lawful local export. The assets are local to each client; no port forwarding fixes a missing local model, glove texture, skin input, or stale catalog. Fully restart clients after changing the export/catalog unless the relevant reload path is verified for that release.
+Each player follows [install.md](install.md) for a lawful local export. The assets are local to each client; no port forwarding fixes a missing local model, glove texture, skin input, or stale catalog. Fully restart clients after changing the export/catalog unless the relevant reload path is verified for that release.
 
 Before inviting players, check:
 
@@ -267,7 +275,7 @@ Before inviting players, check:
 
 **A world copy does not automatically preserve inventories for real accounts.** The current LAN uses `online-mode=false` and fake `CsmcPlayer1/2` profiles. Real account UUIDs differ. Do not turn off production authentication to avoid this migration.
 
-For migration, Main first stops development cleanly and backs up the entire `mod/run-server/csmc-test/` directory. Copy the whole world (dimensions, entities, playerdata, POIs, data, datapacks, advancements and stats), not just `region/`. Set `level-name=csmc-test` if retaining that directory name. Never open it once without CSMC installed.
+For migration, first stop the development server cleanly and back up the entire `mod/run-server/csmc-test/` directory. Copy the whole world (dimensions, entities, playerdata, POIs, data, datapacks, advancements and stats), not just `region/`. Set `level-name=csmc-test` if retaining that directory name. Never open it once without CSMC installed.
 
 Development UUIDs observed in `usercache.json`:
 
@@ -312,9 +320,9 @@ For rollback, stop; preserve the failed installation separately; restore the **e
 
 To withdraw public access, remove the router's game forward and the specific public-interface UFW allow rule you added. Keep administration over Tailscale; do not disable its service or reset the shared firewall.
 
-## Evidence, limits, and references
+## Status, limits and references
 
-Observed: tailnet discovery; strict-host-key-checked SSH as `ian`; Linux OS/resources/network/interfaces/listeners; Java absence and APT candidate; failed wait-online unit; repository dependency pins, cache consumers, development profiles/config. No software was installed, no firewall/router/service was changed, and no production deployment/gameplay/public-internet test was run. Installation, systemd and transfer commands are prepared but unexecuted. Router permissions/model/WAN topology, final release artifact hashes and real-account migration remain deployment-time inputs.
+Written from a read-only inspection of the reference host: tailnet discovery; strict-host-key-checked SSH as `<user>`; Linux OS/resources/network/interfaces/listeners; Java absence and APT candidate; the failed wait-online unit; repository dependency pins, cache consumers, development profiles/config. No software was installed, no firewall/router/service was changed, and no production deployment/gameplay/public-internet test was run. Installation, systemd and transfer commands are prepared but unexecuted. Router permissions/model/WAN topology, final release artifact hashes and real-account migration remain deployment-time inputs.
 
 - [Fabric server launcher](https://fabricmc.net/use/server/), [headless install guide](https://wiki.fabricmc.net/player:tutorials:install_server), [installer CLI](https://wiki.fabricmc.net/install#cli_installation)
 - [Fabric metadata API](https://github.com/FabricMC/fabric-meta), [installer versions](https://meta.fabricmc.net/v2/versions/installer), [Loader pin](https://meta.fabricmc.net/v2/versions/loader/1.21.1/0.19.5)

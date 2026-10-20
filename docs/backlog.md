@@ -2,13 +2,20 @@
 
 Requested features to plan after current work; not started or scheduled. No implementation is authorized by this list alone.
 
-## Workshop 1v1 arena and skin trading post (next for this OP session)
-- [ ] Add one more arena, separate from and preserving the existing arenas. This is the OP session's next queued implementation task; do not start it merely by recording this entry.
-- [ ] Select an actual CS:GO Steam Workshop 1v1 map and reproduce it 1:1: verify its layout, dimensions, elevations, cover, and sightlines from available permitted map/reference files, and document the Source-to-Minecraft scale and any unavoidable block-grid differences.
-- [ ] Reuse the existing 1v1 arena's match flow: team joining, countdown, first-to-five scoring, respawns/protection, reset/rebuild, and preservation of personal equipment.
-- [ ] Replace automatic case prizes for this new arena with a villager trading post offering gun-skin attachments, knife-skin attachments, and cases for gold nuggets. Award **5 gold nuggets to the winner and 1 to the loser per completed match**, not per kill. Set shop prices against that earning rate: cases cheaper, individual skins expensive; exact prices remain to be chosen.
-- [ ] Keep the arena outdoors/open to the sky unless the selected Workshop map is indoors. Light the arena, lobby, and trading area properly for visibility and to prevent unwanted mob spawning.
-- [ ] No spectator villager stands, decorative crowds, or similar additions; villagers are for the trading post only.
+## Workshop 1v1 arena and skin trading post (implemented)
+- [x] Add one more arena, separate from and preserving the existing arenas.
+- [x] Select an actual CS:GO Steam Workshop 1v1 map and reproduce it 1:1: verify its layout, dimensions, elevations, cover, and sightlines from available permitted map/reference files, and document the Source-to-Minecraft scale and any unavoidable block-grid differences.
+- [x] Reuse the existing 1v1 arena's match flow: team joining, countdown, first-to-five scoring, respawns/protection, reset/rebuild, and preservation of personal equipment.
+- [x] Replace automatic case prizes for this new arena with a villager trading post offering gun-skin attachments, knife-skin attachments, and cases for gold nuggets. Award **5 gold nuggets to the winner and 1 to the loser per completed match**, not per kill. Prices: Weapon Case 3, Loadout Case 4, gun skin 40, knife skin 60 nuggets.
+- [x] Keep the arena outdoors/open to the sky unless the selected Workshop map is indoors. Light the arena, lobby, and trading area properly for visibility and to prevent unwanted mob spawning.
+- [x] No spectator villager stands, decorative crowds, or similar additions; villagers are for the trading post only.
+
+Implemented as one `am_grass2` arena cell from the author's pinned VMF mapversion 20
+at 40 Hammer units per block, on a separate world/server. Geometry, native ramps,
+original Source1 prop measurements, Minecraft materials/grid deviations, and
+unverified Workshop-BSP/historical-model-version equality are documented in
+[setup](setup.md#workshop-1v1-am_grass2-and-nugget-trading). This is not a
+pixel-identical art port.
 
 ## Glove skins (done)
 - [x] Add selectable glove finishes to the existing CS arms/gloves rendering, worn from a glove slot in the survival inventory next to the offhand (shield) slot.

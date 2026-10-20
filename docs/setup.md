@@ -573,6 +573,85 @@ PvE rewards owed to players on the death screen are queued until they respawn, r
 - **Side effects while a match runs:** players are put in adventure mode, `keepInventory` and `doImmediateRespawn` are on. Personal guns and knives are retained, including after the match. At the end both gamerules go back to false, players return to survival, and their respawn point is set to the PvP lobby.
 - **HUD:** an actionbar score (`BLUE 3 - 2 RED`) and the sidebar kill scoreboard (colored by team).
 
+### Workshop 1v1: am_grass2 and nugget trading
+
+This is an **additional arena for its own server/world**, not a replacement for
+either dev arena above. Enable command blocks on that new server. The generator
+requires an explicit world path so it cannot accidentally target the old LAN world:
+
+```sh
+python3 tools/csmc_workshop_arena.py --world /absolute/path/to/new-server/world --floor 64
+```
+
+From that server's console, run `reload`, `function workshop:setup`, wait for the
+forceloaded chunks to load, then `function workshop:build_all`. The lobby is at
+`48 65 -20` for floor 64. Use JOIN BLUE / JOIN RED, then START; the other buttons
+stop/leave and rebuild the map. Setup enables `keepInventory`, immediate respawn,
+and competitive CS movement **server-wide**, and sets the world spawn to the
+open-sky lobby with spawn radius zero. This pack therefore belongs on a separate
+server. It does not change either existing arena's functions or state.
+
+Matches reuse the five-second countdown, first-to-five kills, immediate team
+respawns and three-second respawn protection. Each completed match pays **5 gold
+nuggets to the winner and 1 to the loser**, once per match, not per kill. Abort,
+disconnect and repeated completion calls do not create prizes. Owed rewards wait
+for a living player. Personal items and their components—including weapons,
+armor, gloves, skins, cases and currency—are retained; missing basic weapons and
+ammunition are supplied without clearing personal stacks. Map resets do not
+rebuild the shop or delete dropped property.
+
+Three trading villagers sell Weapon Cases for **3 nuggets**, Loadout Cases
+(`csmc:inventory_weapon_case`) for **4**, gun-skin attachments for **40**, and
+knife-skin attachments for **60**. The initial selection includes AK-47 Asiimov,
+M4A4 Howl, AWP Dragon Lore, and Karambit/Butterfly Fade, Marble Fade and Case
+Hardened. Craft an attachment with its matching weapon as usual. There are no
+spectator villagers or crowds; the arena, lobby and trading stalls are lit.
+
+**Map authority and fidelity:** this recreates one playable cell of
+[am_grass2, Workshop item 279697343](https://steamcommunity.com/sharedfiles/filedetails/?id=279697343),
+by bakéd potato / Sean Lewis (`splewis`), from the
+[author-published VMF, mapversion 20](https://github.com/splewis/csgo-multi-1v1/blob/a710ab701f58c8ebe2bb4619297ccd37fcd62232/misc/am_grass2.vmf).
+The VMF SHA-256 is
+`ab420e622e973912de80f85e99df440b7223668a1a247f6c8e6ce96ebff4c1b6`.
+It is the geometry authority; equality with the compiled Workshop BSP is
+**unverified**. The upstream repository's license at that pinned revision is
+GPL v2; its text and source attribution accompany the derived map geometry in
+`tools/licenses/am_grass2-GPL-2.0.txt`.
+
+The selected cell's grass floor is Source X `704..1728`, Y `1232..2768`,
+Z `0..32`: **1024 × 1536 Hammer units**, or **25.6 × 38.4 blocks** at the existing
+40-units-per-block scale. Source `(x,y,z)` becomes
+`((x-704)/40, floor+0.2+z/40, -(y-1232)/40)`. The chosen original T and CT spawns
+map to `(6.4, floor+1.025, -34)` and `(19.2, floor+1.025, -4.4)`, facing inward.
+The original is outdoors; invisible boundary/sky collision is not a visible roof.
+
+Floor, walls and low L-shaped cover follow the measured brush planes; the two
+sloped metal ramps use the native partial-block collision system. Thin walls,
+boundaries and prop silhouettes are constrained by Minecraft's block grid, so
+this is **not a pixel-identical art or collision port**. Materials are Minecraft
+interpretations, not Valve textures. The four wooden crates and two nitro stacks
+use occupied cells measured from original Source1 physics hulls, not guessed
+model names or a single bounding box around the nitro stack.
+
+Prop measurements came from the user's authorized CS:GO legacy depot 731,
+manifest `1224088799001669801` (2023-10-12), chunks 070 and 092. These are Source1
+models, not substitute CS2 models; equality with the map author's historical
+model versions is unverified. Extracted models, physics files, textures and
+private analysis metadata are **not bundled or committed**. Only the authored
+Minecraft cell interpretation and source/model identity are included.
+
+**Verification:** on a separate Minecraft 1.21.1 server, two real clients joined;
+a fresh player appeared at lobby floor height, and a killed participant respawned
+alive at the correct team spawn without ending the match. Five server-command
+bullet kills credited to the opponent drove the actual first-to-five scoreboard:
+the winner received exactly 5 nuggets and the loser 1, with the loser's existing
+inventory unchanged. Actual merchant-menu checks exercised every initial offer;
+same-tick shop rebuilding left exactly three active merchants. Independent
+numerical checks compared the generated brush, ramp and prop occupancy with the
+pinned source and private collision measurements. Rendered views confirmed the
+open-air arena and separate three-stall lobby. Manual ramp traversal and
+pixel-identical Workshop art remain unverified.
+
 ## First-person arms export (`--arms`)
 
 ```sh

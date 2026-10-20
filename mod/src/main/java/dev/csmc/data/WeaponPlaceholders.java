@@ -2,28 +2,24 @@ package dev.csmc.data;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import java.util.Set;
 
 /** Self-authored, deliberately approximate class defaults when no local CS2 export exists. */
 final class WeaponPlaceholders {
-    private static final Set<String> PISTOLS = Set.of(
-            "glock", "hkp2000", "usp_silencer", "p250", "fiveseven", "tec9", "cz75a", "deagle", "elite", "revolver");
-    private static final Set<String> SMGS = Set.of("mac10", "mp9", "mp7", "mp5sd", "ump45", "p90", "bizon");
-    private static final Set<String> SNIPERS = Set.of("ssg08", "awp", "m14", "scar20", "g3sg1");
-    private static final Set<String> SHOTGUNS = Set.of("nova", "xm1014", "mag7", "sawedoff");
-    private static final Set<String> MACHINE_GUNS = Set.of("m249", "negev");
-
     private WeaponPlaceholders() {}
 
     static JsonObject create(String id) {
-        boolean pistol = PISTOLS.contains(id);
-        boolean smg = SMGS.contains(id);
-        boolean sniper = SNIPERS.contains(id);
-        boolean shotgun = SHOTGUNS.contains(id);
-        boolean machineGun = MACHINE_GUNS.contains(id);
+        // Mechanical class predicates (scope, unzoom, automatic fire, cadence, spread) are CS weapon classes and
+        // deliberately independent of WeaponRole; the role only shapes damage and armor ratio values below.
+        WeaponRole role = WeaponRole.of(id);
+        boolean pistol = role == WeaponRole.PISTOL;
+        boolean smg = role == WeaponRole.SMG;
+        boolean sniper = id.equals("ssg08") || id.equals("awp") || id.equals("m14")
+                || id.equals("scar20") || id.equals("g3sg1");
+        boolean shotgun = role == WeaponRole.SHOTGUN;
+        boolean machineGun = role == WeaponRole.MACHINE_GUN;
         boolean autoSniper = id.equals("scar20") || id.equals("g3sg1");
         boolean boltSniper = id.equals("awp") || id.equals("ssg08");
-        boolean taser = id.equals("taser");
+        boolean taser = role == WeaponRole.ZEUS;
         boolean automatic = (!pistol && !sniper && !shotgun && !taser)
                 || id.equals("cz75a") || id.equals("xm1014") || autoSniper;
         int clip = taser ? 1 : machineGun ? 100 : shotgun ? 7 : autoSniper ? 20 : sniper ? 10 : pistol ? 16 : 30;
@@ -32,16 +28,21 @@ final class WeaponPlaceholders {
         JsonObject json = new JsonObject();
         json.addProperty("id", "csmc:" + id);
         json.addProperty("display_name", id.replace('_', ' '));
-        json.addProperty("damage", taser ? 300 : sniper ? 90 : shotgun ? 20 : pistol ? 28 : smg ? 24 : 32);
+        // Class approximations shaped by WeaponRole (docs/balance.md): one-shot snipers kill an unarmored body,
+        // marksman rifles do not; SMGs out-damage rifles up close; shotgun bursts one-shot kevlar up close.
+        json.addProperty("damage", taser ? 300 : role == WeaponRole.SNIPER ? 115 : sniper ? 80 : shotgun ? 26
+                : pistol ? 28 : smg ? 27 : 32);
         json.addProperty("magazine_size", clip);
         json.addProperty("cycle_time_s", cycle);
         json.addProperty("reserve_ammo", taser ? 0 : clip * 3);
         json.addProperty("reload_time_s", taser ? 0 : shotgun ? 4.0 : machineGun ? 5.5 : 2.5);
         json.addProperty("deploy_time_s", 1.0);
         json.addProperty("range", taser ? 128 : shotgun ? 2400 : pistol || smg ? 4000 : 8000);
-        json.addProperty("range_modifier", shotgun ? 0.75 : pistol || smg ? 0.9 : 0.98);
+        json.addProperty("range_modifier", shotgun ? 0.75 : pistol || smg ? 0.85 : 0.98);
         json.addProperty("penetration_power", taser ? 0 : sniper ? 2.5 : pistol || smg || shotgun ? 1 : 2);
-        json.addProperty("armor_ratio", 1.2);
+        // SSG 08 1.7 (its CS2 value): a kevlar body survives it, keeping the AWP the only kevlar-piercing one-shot.
+        json.addProperty("armor_ratio", taser || id.equals("awp") || id.equals("m14") ? 1.95 : id.equals("ssg08") ? 1.7
+                : sniper ? 1.65 : pistol ? 1.0 : smg || shotgun ? 1.2 : 1.5);
         json.addProperty("headshot_multiplier", 4.0);
         json.addProperty("pellets", shotgun ? 8 : 1);
         json.addProperty("max_speed", sniper ? 200 : 230);
@@ -49,8 +50,10 @@ final class WeaponPlaceholders {
         json.addProperty("automatic", automatic);
         json.addProperty("ammo_type", AmmoType.forPlaceholder(id).key());
         JsonObject inaccuracy = new JsonObject();
-        inaccuracy.addProperty("stand", boltSniper ? 0.08 : sniper ? 0.06 : 0.008);
-        inaccuracy.addProperty("crouch", boltSniper ? 0.06 : sniper ? 0.04 : 0.005);
+        // M14/SCAR-20/G3SG1 have no scope without an export, so their long-range role needs scope-like hip accuracy
+        // (about their CS2 scoped values) instead of the old 0.06/0.04.
+        inaccuracy.addProperty("stand", boltSniper ? 0.08 : sniper ? 0.004 : 0.008);
+        inaccuracy.addProperty("crouch", boltSniper ? 0.06 : sniper ? 0.003 : 0.005);
         inaccuracy.addProperty("move", smg ? 0.03 : 0.12);
         inaccuracy.addProperty("jump", 0.15);
         inaccuracy.addProperty("land", 0.02);

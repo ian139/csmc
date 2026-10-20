@@ -48,6 +48,8 @@
   "item.csmc.rifle_ammo": "Rifle ammunition",
   "item.csmc.sniper_ammo": "Sniper ammunition",
   "item.csmc.shotgun_shells": "Shotgun shells",
+  "item.csmc.kevlar_vest": "Kevlar Vest",
+  "item.csmc.kevlar_helmet": "Kevlar Helmet",
   "category.csmc": "CSMC",
   "key.csmc.reload": "Reload gun",
   "key.csmc.inspect": "Inspect weapon",

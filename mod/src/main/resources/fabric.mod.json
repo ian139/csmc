@@ -7,7 +7,7 @@
   "environment": "*",
   "entrypoints": {
     "main": ["dev.csmc.CsmcMod", "dev.csmc.thirdperson.ThirdPersonState"],
-    "client": ["dev.csmc.client.CsmcClient", "dev.csmc.client.render.CachedGunRendering", "dev.csmc.client.sound.CachedGunSounds", "dev.csmc.client.grenade.GrenadeClient", "dev.csmc.client.render.CaseTextures", "dev.csmc.client.thirdperson.ThirdPersonClient"]
+    "client": ["dev.csmc.client.CsmcClient", "dev.csmc.client.render.CachedGunRendering", "dev.csmc.client.sound.CachedGunSounds", "dev.csmc.client.grenade.GrenadeClient", "dev.csmc.client.render.CaseTextures", "dev.csmc.client.armor.KevlarArmorClient", "dev.csmc.client.thirdperson.ThirdPersonClient"]
   },
   "mixins": [
     "csmc.mixins.json",

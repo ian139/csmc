@@ -2,6 +2,14 @@
 
 Requested features to plan after current work; not started or scheduled. No implementation is authorized by this list alone.
 
+## Workshop 1v1 arena and skin trading post (next for this OP session)
+- [ ] Add one more arena, separate from and preserving the existing arenas. This is the OP session's next queued implementation task; do not start it merely by recording this entry.
+- [ ] Select an actual CS:GO Steam Workshop 1v1 map and reproduce it 1:1: verify its layout, dimensions, elevations, cover, and sightlines from available permitted map/reference files, and document the Source-to-Minecraft scale and any unavoidable block-grid differences.
+- [ ] Reuse the existing 1v1 arena's match flow: team joining, countdown, first-to-five scoring, respawns/protection, reset/rebuild, and preservation of personal equipment.
+- [ ] Replace automatic case prizes for this new arena with a villager trading post offering gun-skin attachments, knife-skin attachments, and cases for gold nuggets. Cases should be cheaper; individual skins should be expensive. Set exact prices and the gold acquisition/reward policy during implementation rather than assuming them now.
+- [ ] Keep the arena outdoors/open to the sky unless the selected Workshop map is indoors. Light the arena, lobby, and trading area properly for visibility and to prevent unwanted mob spawning.
+- [ ] No spectator villager stands, decorative crowds, or similar additions; villagers are for the trading post only.
+
 ## Glove skins (done)
 - [x] Add selectable glove finishes to the existing CS arms/gloves rendering, worn from a glove slot in the survival inventory next to the offhand (shield) slot.
 

@@ -1,25 +1,40 @@
 package dev.csmc.ballistics;
 
+import com.mojang.authlib.GameProfile;
 import dev.csmc.CsmcMod;
 import dev.csmc.data.WeaponData;
 import dev.csmc.data.WeaponRegistry;
 import dev.csmc.item.GunItem;
 import dev.csmc.network.GunActionPayload;
+import dev.csmc.network.GunSoundPayload;
+import dev.csmc.network.ScopeStatePayload;
 import dev.csmc.server.GunSystem;
+import io.netty.channel.embedded.EmbeddedChannel;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import net.fabricmc.fabric.impl.networking.AbstractChanneledNetworkAddon;
+import net.fabricmc.fabric.impl.networking.server.ServerNetworkingImpl;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -28,6 +43,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.portal.DimensionTransition;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
@@ -46,6 +62,111 @@ public final class ScopeGameTests implements FabricGameTest, ModInitializer {
     private static GunItem gun(String name) {
         ResourceLocation id = ResourceLocation.fromNamespaceAndPath("csmc-test", name);
         return Registry.register(BuiltInRegistries.ITEM, id, new GunItem(id));
+    }
+
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE)
+    public void manualSniperZoomSendsOneSoundPerAcceptedLevel(GameTestHelper helper) {
+        Probe probe = probe(helper);
+        ServerPlayer player = probe.player();
+        try {
+            for (String weapon : List.of("awp", "ssg08")) {
+                ItemStack stack = equip(player, CsmcMod.GUNS.get(weapon));
+                ItemStack reserve = new ItemStack(CsmcMod.SNIPER_AMMO, 17);
+                player.getInventory().setItem(2, reserve);
+                int magazine = stack.getOrDefault(CsmcMod.MAGAZINE, 0);
+                GunSystem.handle(player, GunActionPayload.RELEASE);
+                helper.assertTrue(probe.drainScopeSounds().isEmpty(), weapon + ": initial binding is silent");
+                for (int level : new int[]{1, 2, 0}) {
+                    GunSystem.handle(player, GunActionPayload.ZOOM);
+                    helper.assertValueEqual(GunSystem.scopeLevel(player), level, weapon + ": accepted scope level");
+                    List<GunSoundPayload> sent = probe.drainScopeSounds();
+                    helper.assertValueEqual(sent.size(), 1, weapon + ": exactly one manual scope sound");
+                    GunSoundPayload sound = sent.getFirst();
+                    helper.assertValueEqual(sound.event(), level == 0
+                            ? GunSoundPayload.ZOOM_OUT : GunSoundPayload.ZOOM_IN, weapon + ": scope sound direction");
+                    helper.assertValueEqual(sound.weapon(), weapon, "scope sound weapon");
+                    helper.assertValueEqual(sound.shooter(), player.getId(), "scope sound owner");
+                    helper.assertValueEqual(stack.getOrDefault(CsmcMod.MAGAZINE, 0), magazine, "zoom keeps magazine");
+                    helper.assertValueEqual(reserve.getCount(), 17, "zoom keeps reserve");
+                }
+            }
+        } finally {
+            remove(player);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE)
+    public void bindingReloadAndRejectedZoomDoNotSendScopeSounds(GameTestHelper helper) {
+        Probe probe = probe(helper);
+        ServerPlayer player = probe.player();
+        try {
+            for (String weapon : List.of("awp", "ssg08")) {
+                equip(player, CsmcMod.GUNS.get(weapon));
+                GunSystem.handle(player, GunActionPayload.ZOOM);
+                helper.assertValueEqual(probe.drainScopeSounds().size(), 1, "manual scope before switching");
+                ItemStack replacement = equip(player, CsmcMod.GUNS.get(weapon));
+                GunSystem.handle(player, GunActionPayload.RELEASE);
+                helper.assertValueEqual(GunSystem.scopeLevel(player), 0, "replacement clears scope");
+                helper.assertTrue(probe.drainScopeSounds().isEmpty(), "replacement binding is silent");
+                GunSystem.handle(player, GunActionPayload.ZOOM);
+                probe.drainScopeSounds();
+                replacement.set(CsmcMod.MAGAZINE, 0);
+                player.getInventory().setItem(2, new ItemStack(CsmcMod.SNIPER_AMMO, 17));
+                GunSystem.handle(player, GunActionPayload.RELOAD);
+                GunSystem.handle(player, GunActionPayload.ZOOM);
+                helper.assertValueEqual(GunSystem.scopeLevel(player), 0, "reload rejects zoom");
+                helper.assertTrue(probe.drainScopeSounds().isEmpty(), "reload unzoom and rejected zoom are silent");
+            }
+            equip(player, two);
+            GunSystem.handle(player, GunActionPayload.ZOOM);
+            helper.assertValueEqual(GunSystem.scopeLevel(player), 1, "other scoped gun still accepts zoom");
+            helper.assertTrue(probe.drainScopeSounds().isEmpty(), "other scoped gun has no sniper scope sound");
+            equip(player, CsmcMod.GLOCK);
+            GunSystem.handle(player, GunActionPayload.ZOOM);
+            helper.assertValueEqual(GunSystem.scopeLevel(player), 0, "unscoped gun rejects zoom");
+            helper.assertTrue(probe.drainScopeSounds().isEmpty(), "invalid zoom is silent");
+        } finally {
+            remove(player);
+        }
+        helper.succeed();
+    }
+
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE, timeoutTicks = 100)
+    public void sniperBoltUnzoomAndAutomaticRestoreDoNotSendScopeSounds(GameTestHelper helper) {
+        List<Probe> probes = List.of(probe(helper), probe(helper));
+        int restoreDelay = 0;
+        for (int i = 0; i < probes.size(); i++) {
+            Probe probe = probes.get(i);
+            GunItem gun = CsmcMod.GUNS.get(i == 0 ? "awp" : "ssg08");
+            equip(probe.player(), gun);
+            WeaponData data = WeaponRegistry.get(gun.weaponId());
+            helper.assertTrue(data.zoom().unzoomAfterShot(), "sniper fixture has a bolt unzoom");
+            restoreDelay = Math.max(restoreDelay, (int) Math.ceil(data.activeCycleTimeS(true) * 20.0) + 4);
+            GunSystem.handle(probe.player(), GunActionPayload.ZOOM);
+            GunSystem.handle(probe.player(), GunActionPayload.ZOOM);
+            helper.assertValueEqual(probe.drainScopeSounds().size(), 2, "manual zooms before firing");
+            GunSystem.handle(probe.player(), GunActionPayload.PRESS);
+        }
+        helper.runAfterDelay(2, () -> {
+            for (Probe probe : probes) {
+                GunSystem.handle(probe.player(), GunActionPayload.RELEASE);
+                helper.assertValueEqual(GunSystem.shotSequence(probe.player()), 1, "server accepted bolt shot");
+                helper.assertValueEqual(GunSystem.scopeLevel(probe.player()), 0, "bolt shot unzoomed");
+                helper.assertTrue(probe.drainScopeSounds().isEmpty(), "bolt unzoom is silent");
+            }
+        });
+        helper.runAfterDelay(restoreDelay, () -> {
+            try {
+                for (Probe probe : probes) {
+                    helper.assertValueEqual(GunSystem.scopeLevel(probe.player()), 2, "previous level restored");
+                    helper.assertTrue(probe.drainScopeSounds().isEmpty(), "automatic rezoom is silent");
+                }
+                helper.succeed();
+            } finally {
+                for (Probe probe : probes) remove(probe.player());
+            }
+        });
     }
 
     @GameTest(template = FabricGameTest.EMPTY_STRUCTURE)
@@ -391,6 +512,50 @@ public final class ScopeGameTests implements FabricGameTest, ModInitializer {
         target.discard();
         remove(player);
         helper.succeed();
+    }
+
+    /** Captures real outgoing sound packets, using the connected-player fixture used by equipment/glove tests. */
+    private record Probe(ServerPlayer player, EmbeddedChannel channel) {
+        List<GunSoundPayload> drainScopeSounds() {
+            List<GunSoundPayload> sent = new ArrayList<>();
+            Object message;
+            while ((message = channel.readOutbound()) != null) {
+                if (message instanceof ClientboundCustomPayloadPacket packet
+                        && packet.payload() instanceof GunSoundPayload payload
+                        && (payload.event() == GunSoundPayload.ZOOM_IN || payload.event() == GunSoundPayload.ZOOM_OUT)) {
+                    sent.add(payload);
+                }
+            }
+            return sent;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Probe probe(GameTestHelper helper) {
+        ServerLevel level = helper.getLevel();
+        CommonListenerCookie cookie = CommonListenerCookie.createInitial(
+                new GameProfile(UUID.randomUUID(), "scope" + level.getRandom().nextInt(100000)), false);
+        ServerPlayer player = new ServerPlayer(level.getServer(), level, cookie.gameProfile(), cookie.clientInformation());
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        EmbeddedChannel channel = new EmbeddedChannel(connection);
+        level.getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
+        try {
+            Field field = AbstractChanneledNetworkAddon.class.getDeclaredField("sendableChannels");
+            field.setAccessible(true);
+            Set<ResourceLocation> channels = (Set<ResourceLocation>) field.get(ServerNetworkingImpl.getAddon(player.connection));
+            channels.add(GunSoundPayload.TYPE.id());
+            channels.add(ScopeStatePayload.TYPE.id());
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+        player.setGameMode(GameType.SURVIVAL);
+        Vec3 at = helper.absoluteVec(new Vec3(0.5, 4.0, 0.5));
+        player.teleportTo(level, at.x, at.y, at.z, 0.0F, -90.0F);
+        player.setNoGravity(true);
+        player.getInventory().clearContent();
+        Probe probe = new Probe(player, channel);
+        probe.drainScopeSounds();
+        return probe;
     }
 
     private static ItemStack equip(ServerPlayer player, GunItem gun) {

@@ -107,6 +107,32 @@ def animation_map(clips):
             for action, names in ACTION_CLIPS.items() if any(c in clips for c in names)}
 
 
+SCOPE_SOUND_EVENTS = {
+    'awp': {'Weapon_AWP.Zoom': 'zoom_in', 'Weapon_AWP.ZoomOut': 'zoom_out'},
+    # Use the canonical ZoomOut event, not SSG08 vdata's duplicate Zoom binding.
+    'ssg08': {'Weapon_SSG08.Zoom': 'zoom_in', 'Weapon_SSG08.ZoomOut': 'zoom_out'},
+}
+
+
+def scope_sounds_complete(cache, record, weapon):
+    """Older same-source firearm records need only an audio refresh for scope actions."""
+    expected = SCOPE_SOUND_EVENTS.get(weapon)
+    if not expected:
+        return True
+    try:
+        sounds = json.loads((cache / record['sounds_manifest']).read_text())
+        for event, action in expected.items():
+            entry = sounds['events'][event]
+            if entry['action'] != action or not entry['files']:
+                return False
+            for file in entry['files']:
+                if file not in sounds['actions'][action] or not (cache / 'sounds' / weapon / file).is_file():
+                    return False
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def export_arms(cache, manifest_path, fingerprint, run):
     """Export first-person arm parts to models/arms/<part>/ and write only manifest['arms']."""
     import cs2_arms
@@ -675,11 +701,12 @@ def main():
     parser.add_argument('--equipment', action='store_true', help='export healthshot, C4 and passive defuse kit models, equipment clips, authored markers and audio')
     parser.add_argument('--arms', action='store_true', help='export first-person arms, sleeves and default gloves to models/arms (needs knife clips for the joint report)')
     parser.add_argument('--gun-clips', action='store_true', help='export firearm viewmodel clips into existing firearm records (models/<id>/clips)')
+    parser.add_argument('--sounds', action='store_true', help='refresh only firearm audio in existing same-source records; preserve models and viewmodel clips')
     parser.add_argument('--gloves', action='store_true', help='export the 8 glove viewmodel meshes to models/gloves and baked glove finishes to skins (needs --skins data, knife clips, numpy and Pillow)')
     parser.add_argument('--icons', action='store_true', help='rasterize CS2 equipment icons for exported weapons to icons/<id>.png (white silhouettes for the ammo HUD; needs numpy and Pillow)')
     args = parser.parse_args()
-    if sum((args.grenades, args.skins, args.knives, args.equipment, args.arms, args.gun_clips, args.gloves, args.icons)) > 1:
-        parser.error('--grenades, --knives, --equipment, --arms, --gun-clips, --gloves, --icons and --skins are separate export modes')
+    if sum((args.grenades, args.skins, args.knives, args.equipment, args.arms, args.gun_clips, args.sounds, args.gloves, args.icons)) > 1:
+        parser.error('--grenades, --knives, --equipment, --arms, --gun-clips, --sounds, --gloves, --icons and --skins are separate export modes')
     vpk, cli, cache = (Path(value).expanduser().resolve() for value in (args.vpk, args.cli, args.cache))
     repo = Path(__file__).resolve().parent.parent
     if cache == repo or cache.is_relative_to(repo):
@@ -768,6 +795,8 @@ def main():
         data = {}
     else:
         for source, name, log in input_plan(False):
+            if args.sounds and name == 'surfaceproperties_game.txt':
+                continue
             decompile(source, cache / 'data' / name, log)
         data = blocks((cache / 'data/weapons.vdata').read_text())
         sound_events = blocks((cache / 'data/game_sounds_weapons.vsndevts').read_text())
@@ -817,6 +846,13 @@ def main():
     unknown = set(selected) - weapons.keys()
     if unknown:
         parser.error('unknown weapon IDs: ' + ', '.join(sorted(unknown)))
+    if args.sounds:
+        unavailable = [weapon for weapon in selected
+                       if not manifest['weapons'].get(weapon, {}).get('models')
+                       or record_sources.get(weapon) != fingerprint]
+        if unavailable:
+            parser.error('--sounds needs existing same-source firearm records; run a full export first for: '
+                         + ', '.join(unavailable))
     sound_archives = {}
     if args.grenades:
         from cs2_skins import Vpk
@@ -830,14 +866,14 @@ def main():
     for weapon in selected:
         begin = time.monotonic()
         old = manifest['weapons'].get(weapon, {})
-        if record_sources.get(weapon) == fingerprint and old.get('status') == 'ok' and old.get('audio_format') == audio_format:
+        sounds_only = args.sounds
+        if not sounds_only and record_sources.get(weapon) == fingerprint and old.get('status') == 'ok' and old.get('audio_format') == audio_format:
             try:
                 for model in old['models'].values():
                     validate_gltf(cache / model['file'])
-                if not (cache / old['sounds_manifest']).is_file():
-                    raise ValueError('missing sound manifest')
-                if not all((cache / file).is_file() for file in old.get('sound_files', [])):
-                    raise ValueError('missing audio')
+                sounds_only = (not (cache / old['sounds_manifest']).is_file()
+                               or not all((cache / file).is_file() for file in old.get('sound_files', []))
+                               or not scope_sounds_complete(cache, old, weapon))
                 for clip in old.get('viewmodel_clips', {}).values():
                     validate_gltf(cache / clip['file'])
                 if args.equipment:
@@ -851,11 +887,12 @@ def main():
                             raise ValueError('equipment timing metadata incomplete')
                 elif not (args.knives or args.grenades or cs2_guns.viewmodel_cache_ok(old)):
                     raise ValueError('viewmodel clips incomplete')
-                skipped += 1
-                print(weapon + ': cached', flush=True)
-                continue
+                if not sounds_only:
+                    skipped += 1
+                    print(weapon + ': cached', flush=True)
+                    continue
             except (ValueError, OSError, KeyError):
-                pass
+                sounds_only = False
         body = weapons[weapon]
         fields = string_fields(body)
         base = fields.get('_base')
@@ -863,18 +900,22 @@ def main():
             fields = {**string_fields(data[base]), **fields}
         world = fields.get('m_szWorldModel')
         view = fields.get('m_szViewModel') or fields.get('m_szModel')
-        record = {'models': {}, 'sound_files': [], 'errors': [], 'audio_format': audio_format,
-                  'source': fingerprint,
-                  'worldmodel_source': world, 'viewmodel_source': view,
-                  'viewmodel_note': 'No separate viewmodel field in vdata' if not view else 'See exported mesh/node names for arm geometry'}
+        if sounds_only:
+            record = {**old, 'sound_files': [], 'audio_format': audio_format,
+                      'errors': [error for error in old.get('errors', []) if not error.startswith('sound: ')]}
+        else:
+            record = {'models': {}, 'sound_files': [], 'errors': [], 'audio_format': audio_format,
+                      'source': fingerprint,
+                      'worldmodel_source': world, 'viewmodel_source': view,
+                      'viewmodel_note': 'No separate viewmodel field in vdata' if not view else 'See exported mesh/node names for arm geometry'}
         # Invalidate this record durably before replacing any of its asset files.
         # An interrupted export must never leave old-source metadata marked OK.
         record['status'] = 'in_progress'
         manifest['weapons'][weapon] = record
         record_sources[weapon] = fingerprint
         save_json(manifest_path, manifest)
-        model_sources = {'world': world or view}
-        if view and view != world and world:
+        model_sources = {} if sounds_only else {'world': world or view}
+        if not sounds_only and view and view != world and world:
             model_sources['view'] = view
         for role, source in model_sources.items():
             if not source:
@@ -901,9 +942,9 @@ def main():
                         record['animations'] = {} if args.grenades or args.knives or args.equipment else animation_map(details['clips'])
             except (OSError, ValueError, RuntimeError, KeyError, struct.error) as error:
                 record['errors'].append(role + ' model: ' + str(error))
-        if args.equipment:
+        if args.equipment and not sounds_only:
             export_equipment_clips(weapon, record, cache, run)
-        elif args.knives:
+        elif args.knives and not sounds_only:
             record['kind'] = 'knife'
             stem = Path(world).parent.name if world else weapon
             folder = cs2_knives.clip_folder(stem, clip_entries)
@@ -938,7 +979,7 @@ def main():
                 missing_actions = {'draw', 'slash', 'stab', 'backstab', 'inspect', 'idle'} - record.setdefault('animations', {}).keys()
                 if missing_actions and record['viewmodel_clips']:
                     record['errors'].append('viewmodel clips missing actions: ' + ', '.join(sorted(missing_actions)))
-        elif not args.grenades:
+        elif not args.grenades and not sounds_only:
             if gun_context is None:
                 gun_context = gun_clip_context(vpk, run)
             export_gun_clips(weapon, fields, record, gun_context, cache, run, lambda: save_json(manifest_path, manifest))
@@ -967,6 +1008,11 @@ def main():
                 prefix, _, suffix = event.lower().partition('.')
                 if prefix not in prefixes:
                     continue
+                if event in SCOPE_SOUND_EVENTS.get(weapon, {}):
+                    resources = list(dict.fromkeys(re.findall(r'"(sounds/[^"\n]+\.vsnd)"', definition)))
+                    if resources:
+                        chosen[event] = (SCOPE_SOUND_EVENTS[weapon][event], resources)
+                    continue
                 if suffix.startswith(('single', 'fire', 'silenced', 'shoot')):
                     action = 'fire'
                 elif suffix.startswith(('draw', 'deploy')):
@@ -978,7 +1024,10 @@ def main():
                 resources = list(dict.fromkeys(re.findall(r'"(sounds/[^"\n]+\.vsnd)"', definition)))
                 if resources:
                     chosen[event] = (action, resources)
-            actions = ('fire', 'reload', 'draw')
+            for event in SCOPE_SOUND_EVENTS.get(weapon, {}):
+                if event not in chosen:
+                    sound_errors.append('missing scope sound event or resources: ' + event)
+            actions = ('fire', 'reload', 'draw') + (('zoom_in', 'zoom_out') if weapon in SCOPE_SOUND_EVENTS else ())
         sounds = {'weapon': weapon, 'events': {}, 'actions': {action: [] for action in actions}, 'errors': sound_errors}
         sound_dir = cache / 'sounds' / weapon
         sound_dir.mkdir(parents=True, exist_ok=True)

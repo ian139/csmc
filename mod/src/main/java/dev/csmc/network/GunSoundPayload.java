@@ -24,6 +24,8 @@ public record GunSoundPayload(String weapon, byte event, double x, double y, dou
     public static final byte RELOAD_END = 2;
     public static final byte RELOAD_CANCEL = 3;
     public static final byte DRAW = 4;
+    public static final byte ZOOM_IN = 5;
+    public static final byte ZOOM_OUT = 6;
 
     public static final Type<GunSoundPayload> TYPE = new Type<>(CsmcMod.id("gun_sound"));
     public static final StreamCodec<RegistryFriendlyByteBuf, GunSoundPayload> STREAM_CODEC =

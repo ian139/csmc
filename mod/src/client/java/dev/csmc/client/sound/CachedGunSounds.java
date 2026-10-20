@@ -52,10 +52,10 @@ public final class CachedGunSounds implements ClientModInitializer {
     private static final RandomSource RANDOM = RandomSource.create();
     private static long tick;
 
-    /** Existence-checked files for one weapon; empty lists mean "use the placeholder". */
+    /** Existence-checked files for one weapon; uncached draw/scope actions stay silent. */
     record WeaponSounds(String weapon, List<String> fireNear, List<String> fireDistant, List<String> draw,
-                        List<GunSoundManifest.ReloadPart> reload) {
-        static final WeaponSounds NONE = new WeaponSounds("", List.of(), List.of(), List.of(), List.of());
+                        List<String> zoomIn, List<String> zoomOut, List<GunSoundManifest.ReloadPart> reload) {
+        static final WeaponSounds NONE = new WeaponSounds("", List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     private record Pending(int shooter, long dueTick, String weapon, List<String> files, double x, double y, double z) {}
@@ -101,15 +101,17 @@ public final class CachedGunSounds implements ClientModInitializer {
                     if (!files.isEmpty()) reload.add(new GunSoundManifest.ReloadPart(part.event(), files, part.phase()));
                 }
                 sounds = new WeaponSounds(weapon, existing(dir, manifest.fireNear()), existing(dir, manifest.fireDistant()),
-                        existing(dir, manifest.draw()), List.copyOf(reload));
+                        existing(dir, manifest.draw()), existing(dir, manifest.zoomIn()), existing(dir, manifest.zoomOut()),
+                        List.copyOf(reload));
             } catch (IOException | RuntimeException e) {
                 CsmcMod.LOGGER.warn("[csmc sound] Cannot read sound manifest for {}; using placeholder sounds", weapon, e);
             }
         }
         WEAPONS.put(weapon, sounds);
         if (sounds != WeaponSounds.NONE) {
-            CsmcMod.LOGGER.info("[csmc sound] {}: fire={} distant={} draw={} reload={}", weapon, sounds.fireNear,
-                    sounds.fireDistant, sounds.draw, sounds.reload.stream().map(p -> p.files().get(0) + "@" + p.phase()).toList());
+            CsmcMod.LOGGER.info("[csmc sound] {}: fire={} distant={} draw={} zoomIn={} zoomOut={} reload={}", weapon, sounds.fireNear,
+                    sounds.fireDistant, sounds.draw, sounds.zoomIn, sounds.zoomOut,
+                    sounds.reload.stream().map(p -> p.files().get(0) + "@" + p.phase()).toList());
             for (String file : allFiles(sounds)) buffer(CachedSoundFiles.location(weapon, file));
         }
         return sounds;
@@ -144,6 +146,8 @@ public final class CachedGunSounds implements ClientModInitializer {
         List<String> all = new ArrayList<>(sounds.fireNear);
         all.addAll(sounds.fireDistant);
         all.addAll(sounds.draw);
+        all.addAll(sounds.zoomIn);
+        all.addAll(sounds.zoomOut);
         for (GunSoundManifest.ReloadPart part : sounds.reload) all.addAll(part.files());
         return all;
     }
@@ -198,6 +202,12 @@ public final class CachedGunSounds implements ClientModInitializer {
                 if (!sounds.draw.isEmpty()) play(payload.weapon(), pick(sounds.draw), x, y, z, HANDLING_RANGE);
             }
             case GunSoundPayload.RELOAD_CANCEL -> CachedGunRendering.stopServerAnimation(payload.shooter(), "reload");
+            case GunSoundPayload.ZOOM_IN -> {
+                if (!sounds.zoomIn.isEmpty()) play(payload.weapon(), pick(sounds.zoomIn), x, y, z, HANDLING_RANGE);
+            }
+            case GunSoundPayload.ZOOM_OUT -> {
+                if (!sounds.zoomOut.isEmpty()) play(payload.weapon(), pick(sounds.zoomOut), x, y, z, HANDLING_RANGE);
+            }
             default -> { }
         }
     }

@@ -17,11 +17,11 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Per-weapon {@code sounds/<id>/manifest.json}: Source 2 sound events grouped by fire/reload/draw. Only plain
+ * Per-weapon {@code sounds/<id>/manifest.json}: Source 2 sound events grouped by action. Only plain
  * OGG file names inside the weapon directory are kept (the client decodes OGG only).
  */
 public final class GunSoundManifest {
-    public static final GunSoundManifest EMPTY = new GunSoundManifest(List.of(), List.of(), List.of(), List.of());
+    public static final GunSoundManifest EMPTY = new GunSoundManifest(List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
     private static final Pattern FILE = Pattern.compile("[a-z0-9_.-]+\\.ogg");
 
     /** One reload sound at {@code phase} (0..1) of the server reload time; one file is picked at random. */
@@ -32,12 +32,17 @@ public final class GunSoundManifest {
     private final List<String> fireNear;
     private final List<String> fireDistant;
     private final List<String> draw;
+    private final List<String> zoomIn;
+    private final List<String> zoomOut;
     private final List<ReloadPart> reloadParts;
 
-    private GunSoundManifest(List<String> fireNear, List<String> fireDistant, List<String> draw, List<ReloadPart> reloadParts) {
+    private GunSoundManifest(List<String> fireNear, List<String> fireDistant, List<String> draw,
+                             List<String> zoomIn, List<String> zoomOut, List<ReloadPart> reloadParts) {
         this.fireNear = fireNear;
         this.fireDistant = fireDistant;
         this.draw = draw;
+        this.zoomIn = zoomIn;
+        this.zoomOut = zoomOut;
         this.reloadParts = reloadParts;
     }
 
@@ -72,7 +77,9 @@ public final class GunSoundManifest {
         List<String> distant = silenced.isEmpty()
                 ? flatten(fire.stream().filter(e -> e.shortName.contains("distant")).toList()) : List.of();
         List<String> draw = flatten(events.stream().filter(e -> e.action.equals("draw")).toList());
-        return new GunSoundManifest(near, distant, draw, reloadParts(events));
+        List<String> zoomIn = flatten(events.stream().filter(e -> e.action.equals("zoom_in")).toList());
+        List<String> zoomOut = flatten(events.stream().filter(e -> e.action.equals("zoom_out")).toList());
+        return new GunSoundManifest(near, distant, draw, zoomIn, zoomOut, reloadParts(events));
     }
 
     private static List<ReloadPart> reloadParts(List<Event> events) {
@@ -135,6 +142,8 @@ public final class GunSoundManifest {
     public List<String> fireNear() { return fireNear; }
     public List<String> fireDistant() { return fireDistant; }
     public List<String> draw() { return draw; }
+    public List<String> zoomIn() { return zoomIn; }
+    public List<String> zoomOut() { return zoomOut; }
     public List<ReloadPart> reloadParts() { return reloadParts; }
 
     /** Every file any action may play. */
@@ -142,6 +151,8 @@ public final class GunSoundManifest {
         Set<String> all = new LinkedHashSet<>(fireNear);
         all.addAll(fireDistant);
         all.addAll(draw);
+        all.addAll(zoomIn);
+        all.addAll(zoomOut);
         for (ReloadPart part : reloadParts) all.addAll(part.files());
         return all;
     }

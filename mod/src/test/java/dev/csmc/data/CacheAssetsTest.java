@@ -93,4 +93,49 @@ public class CacheAssetsTest {
         assertEquals(List.of("reload_insertshell.ogg", "reload_pump.ogg"),
                 nova.reloadParts().stream().map(p -> p.files().get(0)).toList());
     }
+
+    @Test
+    public void soundManifestKeepsScopeDirectionsAndPreloadsTheirFiles() {
+        GunSoundManifest scoped = GunSoundManifest.parse("""
+                {"events": {
+                  "Weapon_SSG08.Single": {"action": "fire", "files": ["fire.ogg"]},
+                  "Weapon_SSG08.Zoom": {"action": "zoom_in", "files": ["zoom_in_zoom.ogg", "shared.ogg"]},
+                  "Weapon_SSG08.ZoomOut": {"action": "zoom_out", "files": ["zoom_out_zoomout.ogg", "shared.ogg"]},
+                  "Weapon_SSG08.ZoomAlternate": {"action": "zoom_in", "files": ["zoom_in_zoom.ogg"]}
+                }}""");
+        assertEquals(List.of("zoom_in_zoom.ogg", "shared.ogg"), scoped.zoomIn());
+        assertEquals(List.of("zoom_out_zoomout.ogg", "shared.ogg"), scoped.zoomOut());
+        assertEquals(List.of("fire.ogg"), scoped.fireNear());
+        assertTrue(scoped.draw().isEmpty());
+        assertTrue(scoped.reloadParts().isEmpty());
+        assertEquals(List.of("fire.ogg", "zoom_in_zoom.ogg", "shared.ogg", "zoom_out_zoomout.ogg"),
+                List.copyOf(scoped.allFiles()));
+
+        GunSoundManifest awp = GunSoundManifest.parse("""
+                {"events": {
+                  "Weapon_AWP.Zoom": {"action": "zoom_in", "files": ["shared.ogg"]},
+                  "Weapon_AWP.ZoomOut": {"action": "zoom_out", "files": ["shared.ogg"]}
+                }}""");
+        assertEquals(List.of("shared.ogg"), awp.zoomIn());
+        assertEquals(List.of("shared.ogg"), awp.zoomOut());
+        assertEquals(List.of("shared.ogg"), List.copyOf(awp.allFiles()));
+    }
+
+    @Test
+    public void soundManifestDropsInvalidAndMissingScopeFiles() {
+        GunSoundManifest invalid = GunSoundManifest.parse("""
+                {"events": {
+                  "Weapon_AWP.Zoom": {"action": "zoom_in", "files": ["../escape.ogg", ".hidden.ogg", "zoom.wav", null, {}]},
+                  "Weapon_AWP.ZoomOut": {"action": "zoom_out"},
+                  "Weapon_AWP.MissingArray": {"action": "zoom_in", "files": "zoom.ogg"},
+                  "Weapon_AWP.Empty": {"action": "zoom_out", "files": []},
+                  "Weapon_AWP.NoAction": {"files": ["zoom.ogg"]},
+                  "Weapon_AWP.Unknown": {"action": "zoom", "files": ["zoom.ogg"]}
+                }}""");
+        assertTrue(invalid.zoomIn().isEmpty());
+        assertTrue(invalid.zoomOut().isEmpty());
+        assertTrue(invalid.allFiles().isEmpty());
+        assertTrue(GunSoundManifest.parse("{}").zoomIn().isEmpty());
+        assertTrue(GunSoundManifest.EMPTY.zoomOut().isEmpty());
+    }
 }

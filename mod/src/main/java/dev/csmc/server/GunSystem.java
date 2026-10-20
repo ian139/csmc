@@ -152,6 +152,11 @@ public final class GunSystem {
             state.scopeLevel = (state.scopeLevel + 1) % (data.zoom().levelCount() + 1);
             state.scopeDirty = true;
             syncScope(player, state, data);
+            String weapon = data.id().getPath();
+            if (weapon.equals("awp") || weapon.equals("ssg08")) {
+                GunSounds.broadcast(player, data.id(), state.scopeLevel == 0
+                        ? GunSoundPayload.ZOOM_OUT : GunSoundPayload.ZOOM_IN, player.getEyePosition(), 0);
+            }
         }
     }
 

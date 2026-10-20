@@ -47,6 +47,6 @@ Requested features to plan after current work; not started or scheduled. No impl
 ## Silencer attach and detach
 - [ ] Let the M4A1-S and USP-S remove and fit their silencers, using CS2's attach/detach viewmodel animations, with the matching sound and damage/accuracy behavior.
 
-## Other players see CS animations (final item)
-- [ ] Show other players' weapons and knives with CS-style third-person animation instead of the current simple swing/world model.
+## Other players see CS animations (final item; third person done)
+- [x] Show other players' weapons and knives with CS-style third-person animation instead of the current simple swing/world model. (Player-skeleton poses are procedural approximations, since the CS2 export has no third-person player clips; weapon world-model fire/reload clips are authentic.)
 - [ ] Revisit the revolver prime clip and any remaining unwired viewmodel clips at the same time.

@@ -260,7 +260,8 @@ public final class CachedGunRendering implements ClientModInitializer {
     }
 
     public static void cancelEquipment(ItemStack stack) {
-        PLAYBACK.remove(stack);
+        // Vanilla may retain the previous synchronized hand stack until its equip transition finishes.
+        PLAYBACK.keySet().removeIf(previous -> previous.getItem() == stack.getItem());
         if (heldPlayback != null && heldPlayback.item == stack.getItem()) heldPlayback = null;
     }
 

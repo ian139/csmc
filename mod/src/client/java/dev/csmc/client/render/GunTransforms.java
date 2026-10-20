@@ -200,7 +200,9 @@ final class GunTransforms {
     }
 
     private static Kind kind(String id) {
-        if (GrenadeKind.byId(id) != null) return Kind.UTILITY;
+        if (GrenadeKind.byId(id) != null || "healthshot".equals(id) || "c4".equals(id) || "defuse_kit".equals(id)) {
+            return Kind.UTILITY;
+        }
         return CsmcMod.KNIVES.containsKey(id) ? Kind.KNIFE : Kind.GUN;
     }
 

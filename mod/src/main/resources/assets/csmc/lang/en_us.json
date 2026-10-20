@@ -46,6 +46,8 @@
   "itemGroup.csmc.firearms": "CSMC Firearms",
   "item.csmc.pistol_ammo": "Pistol ammunition",
   "item.csmc.rifle_ammo": "Rifle ammunition",
+  "item.csmc.kevlar_vest": "Kevlar Vest",
+  "item.csmc.kevlar_helmet": "Kevlar Helmet",
   "category.csmc": "CSMC",
   "key.csmc.reload": "Reload gun",
   "key.csmc.inspect": "Inspect weapon",

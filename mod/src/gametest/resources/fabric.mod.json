@@ -8,6 +8,7 @@
     "main": ["dev.csmc.ballistics.ScopeGameTests"],
     "fabric-gametest": [
       "dev.csmc.ballistics.BallisticsGameTests",
+      "dev.csmc.ballistics.ArmorGameTests",
       "dev.csmc.data.SurfaceTableGameTests",
       "dev.csmc.data.RecipeGameTests",
       "dev.csmc.GunSystemGameTests",

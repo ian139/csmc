@@ -71,8 +71,6 @@ public final class Ballistics {
     static final double UNITS_PER_BLOCK = WeaponData.UNITS_PER_BLOCK;
     /** CS range falloff: {@code damage *= range_modifier ^ (distanceUnits / 500)}. */
     static final double FALLOFF_UNITS = 500.0;
-    /** CS: armored hits deal {@code damage * armor_ratio * 0.5} to health. */
-    static final double ARMOR_RATIO_SCALE = 0.5;
 
     /*
      * Penetration (CS:GO HandleBulletPenetration shape, CS2 surface data; constants are an approximation):
@@ -326,14 +324,9 @@ public final class Ballistics {
     }
 
     /**
-     * CS {@code TraceAttack}/{@code TakeDamage} on a Minecraft entity. Hit-group multiplier first (head uses
-     * the weapon's {@code headshot_multiplier}), then armor: Minecraft armor approximation — a CS "armored"
-     * hit is a head hit with a helmet item, or a body (chest/stomach/generic) hit with a chestplate item;
-     * legs are never armored, as in CS. Armored hits deal {@code damage * armor_ratio * 0.5} (at most the full
-     * damage) to health and wear the covering item by {@code (damage - health) * armor_bonus} durability
-     * (CS armor points). The bullet damage type bypasses vanilla armor reduction so armor is not applied
-     * twice; enchantment protection still applies. The damage type bypasses the vanilla 10-tick hurt cooldown
-     * so automatic fire and pellets all register.
+     * CS hit-group scaling followed by {@link ArmorModel}'s tiered, slot-specific armor absorption.
+     * The bullet type bypasses vanilla armor (not enchantments) to avoid a second defense reduction,
+     * and bypasses the hurt cooldown so automatic fire and pellets all register.
      *
      * <p>No target state is mutated unless the hit is allowed: player targets are first checked with
      * {@link MinecraftServer#isPvpAllowed()} and {@link Player#canHarmPlayer} (teams/friendly fire), and
@@ -353,17 +346,12 @@ public final class Ballistics {
         EquipmentSlot armorSlot = null;
         int armorWear = 0;
         if (entity instanceof LivingEntity living) {
-            armorSlot = switch (group) {
-                case HEAD -> EquipmentSlot.HEAD;
-                case GENERIC, CHEST, STOMACH -> EquipmentSlot.CHEST;
-                case LEGS -> null;
-            };
+            ArmorModel.Absorption absorbed = ArmorModel.absorb(
+                    living, group, damage, weapon.armorRatio(), weapon.armorBonus());
+            damage = absorbed.healthDamage();
+            armorSlot = absorbed.slot();
+            armorWear = absorbed.armorWear();
             armor = armorSlot == null ? ItemStack.EMPTY : living.getItemBySlot(armorSlot);
-            if (!armor.isEmpty()) {
-                double health = damage * Mth.clamp(weapon.armorRatio() * ARMOR_RATIO_SCALE, 0.0, 1.0);
-                armorWear = (int) ((damage - health) * weapon.armorBonus());
-                damage = health;
-            }
         }
         float healthDamage = (float) (damage * CS_TO_MC_HEALTH);
         if (healthDamage <= 0.0F) {

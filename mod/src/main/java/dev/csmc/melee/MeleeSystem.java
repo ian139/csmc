@@ -2,6 +2,8 @@ package dev.csmc.melee;
 
 import dev.csmc.CsmcMod;
 import dev.csmc.ballistics.Ballistics;
+import dev.csmc.ballistics.ArmorModel;
+import dev.csmc.ballistics.TraceResult;
 import dev.csmc.data.WeaponData;
 import dev.csmc.item.KnifeItem;
 import dev.csmc.network.KnifeActionPayload;
@@ -63,8 +65,6 @@ public final class MeleeSystem {
     public static final double KNOCKBACK = 0.25;
     /** Backstab when the target's horizontal look dotted with the target-to-attacker direction is below this. */
     public static final double BACKSTAB_DOT = -0.5;
-    /** CS armored hits deal {@code damage * armor_ratio * 0.5} to health, as for bullets. */
-    static final double ARMOR_RATIO_SCALE = 0.5;
 
     private static final Map<UUID, State> STATES = new HashMap<>();
 
@@ -267,20 +267,25 @@ public final class MeleeSystem {
     private record Damage(double csDamage, float health, boolean hurt) {}
 
     /**
-     * The csmc damage pipeline for a knife: PvP and team guards, CS armor ratio on a worn chest piece, CS damage to
-     * Minecraft health ({@link Ballistics#CS_TO_MC_HEALTH}), attributed knife damage source.
+     * The csmc damage pipeline for a knife: PvP/team guards, tiered chest armor and durability wear,
+     * then Minecraft health ({@link Ballistics#CS_TO_MC_HEALTH}) and vanilla enchantments.
      */
     private static Damage damage(ServerPlayer attacker, LivingEntity target, double csDamage, KnifeStats stats, Vec3 at) {
         ServerLevel level = attacker.serverLevel();
         if (target instanceof Player victim && (!level.getServer().isPvpAllowed() || !attacker.canHarmPlayer(victim))) {
             return new Damage(csDamage, 0.0F, false);
         }
-        double damage = csDamage;
+        ArmorModel.Absorption absorbed = ArmorModel.absorb(target, TraceResult.HitGroup.CHEST,
+                csDamage, stats.armorRatio(), 0.5);
+        double damage = absorbed.healthDamage();
         ItemStack armor = target.getItemBySlot(EquipmentSlot.CHEST);
-        if (!armor.isEmpty()) damage *= Mth.clamp(stats.armorRatio() * ARMOR_RATIO_SCALE, 0.0, 1.0);
         float health = (float) (damage * Ballistics.CS_TO_MC_HEALTH);
         boolean hurt = target.hurt(source(level, attacker), health);
         if (hurt) {
+            if (absorbed.armorWear() > 0 && armor.isDamageableItem()
+                    && target.getItemBySlot(EquipmentSlot.CHEST) == armor) {
+                armor.hurtAndBreak(absorbed.armorWear(), target, EquipmentSlot.CHEST);
+            }
             // Modest push away from the attacker; the knife damage type is tagged no_knockback so vanilla's
             // stronger melee knockback does not also apply.
             target.knockback(KNOCKBACK, attacker.getX() - target.getX(), attacker.getZ() - target.getZ());

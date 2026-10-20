@@ -342,6 +342,35 @@ public final class CachedGunRendering implements ClientModInitializer {
         }
     }
 
+    /** Read-only cue shared with procedural third-person poses; never changes viewmodel playback. */
+    public static ViewmodelCue thirdPersonCue(int entityId, ResourceLocation weapon) {
+        var player = Minecraft.getInstance().player;
+        if (player != null && entityId == player.getId()) {
+            return heldPlayback != null && heldPlayback.item instanceof SkinnableWeapon held
+                    && held.weaponId().equals(weapon) && player.getMainHandItem().getItem() == heldPlayback.item
+                    && player.getInventory().selected == heldPlayback.slot ? heldPlayback.playback : null;
+        }
+        EntityPlayback remote = ENTITY_PLAYBACK.get(entityId);
+        return remote != null && remote.weapon.equals(weapon) ? remote.playback : null;
+    }
+
+    /**
+     * Third-person in-hand knife node motion layered over the sampled clip or bind pose. Implementations may only
+     * override {@code pose}'s joint matrices and return true when they did; {@code duration} is the playback's server
+     * duration, or 0 when it has none.
+     */
+    @FunctionalInterface
+    public interface ThirdPersonNodeMotion {
+        boolean apply(String modelId, GltfModel model, GltfPose pose, String action, float seconds, float duration);
+    }
+
+    private static ThirdPersonNodeMotion thirdPersonNodeMotion;
+
+    /** Installs the single third-person knife node motion hook (client initialization only). */
+    public static void thirdPersonNodeMotion(ThirdPersonNodeMotion motion) {
+        thirdPersonNodeMotion = motion;
+    }
+
     public static void inspectEvent(dev.csmc.network.GunInspectPayload event) {
         Minecraft client = Minecraft.getInstance();
         if (!event.active()) {
@@ -552,6 +581,12 @@ public final class CachedGunRendering implements ClientModInitializer {
             loaded.pose.setBind();
             loaded.poseIsBind = true;
         }
+        // Third-person held knives articulate their parts over the clip or bind pose just sampled. Overridden joints
+        // clear poseIsBind, so the next frame (first person included) resamples or returns through setBind.
+        boolean nodeMotion = knife && playback != null && !context.firstPerson() && GunTransforms.inHand(context)
+                && thirdPersonNodeMotion != null && thirdPersonNodeMotion.apply(id, loaded.model, loaded.pose,
+                knifeAction, seconds, playback.duration);
+        if (nodeMotion) loaded.poseIsBind = false;
         MultiBufferSource.BufferSource clipBuffers = knifeTrack == null ? null : (MultiBufferSource.BufferSource) buffers;
         Matrix4f projection = clipBuffers == null ? null : RenderSystem.getProjectionMatrix();
         float handM00 = projection == null ? 0 : projection.m00();
@@ -612,9 +647,9 @@ public final class CachedGunRendering implements ClientModInitializer {
                 float[] normals = primitive.normals();
                 if (primitive.skinned()) {
                     // Bind-pose skinning is identical every frame; redo it only after an animated frame.
-                    if (animated || !mesh.holdsBind) {
+                    if (animated || nodeMotion || !mesh.holdsBind) {
                         loaded.pose.skin(primitive, mesh.positions, mesh.normals);
-                        mesh.holdsBind = !animated;
+                        mesh.holdsBind = !animated && !nodeMotion;
                     }
                     positions = mesh.positions;
                     normals = mesh.normals;

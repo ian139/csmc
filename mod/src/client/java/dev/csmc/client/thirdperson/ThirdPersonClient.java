@@ -16,5 +16,6 @@ public final class ThirdPersonClient implements ClientModInitializer {
                 (payload, context) -> PlayerActionStates.receive(payload));
         dev.csmc.client.thirdperson.blend.BlendClient.initialize();
         dev.csmc.client.thirdperson.guns.GunPoses.initialize();
+        dev.csmc.client.thirdperson.melee.MeleeAnimations.initialize();
     }
 }

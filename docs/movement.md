@@ -37,6 +37,9 @@ Pending vanilla auto-jumps are cleared before input is consumed; genuine Space i
 vanilla ground jump also suppresses its cooldown write, without overwriting an existing cooldown, so switching
 movement off does not leave a delay for a jump that never happened.
 
+CS movement rebuilds commands from raw keys and **bypasses vanilla's ×0.2 item-use slowdown**, including
+healthshot and C4 use in either hand. Ordinary CS weapon speed, duck and walk modifiers still apply.
+
 ## Weapon speed rule
 
 Max ground speed = held item's CS:GO **unscoped** `max_player_speed` × (`MOVEMENT_SPEED` attribute value / base):
@@ -48,6 +51,10 @@ The existing `csmc:scope_speed` modifier therefore yields the scoped speed (AWP 
 effects scale it. Movement inaccuracy (Ballistics) rescales the measured speed by
 `(4.317/20) / unitsPerSecondToBlocksPerTick(250)` ≈ 0.6907 while CS movement is on for the shooter, so running at
 250 u/s costs the same inaccuracy as vanilla walking did; with `off` the factor is exactly 1.
+
+Weapon `max_speed` and the protocol's held-speed value share the finite, positive, at-most-1,000,000 units/s
+domain. Invalid balance overrides are rejected before installation. Mode-off updates always disable CS movement,
+regardless of their unused held-speed value.
 
 ## How it fits Minecraft (and LAN/server validation)
 

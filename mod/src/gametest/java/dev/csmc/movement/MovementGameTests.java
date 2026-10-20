@@ -240,7 +240,7 @@ public final class MovementGameTests implements FabricGameTest {
                 new MovementStatePayload(new CsMovementParams(800, 10, 150, 30, 5.2, 80, 3500, 301.993377, true,
                         true, 0, 0, 0, 60, 2.0, 0.52, 85), 250.0),
                 new MovementStatePayload(surf, Double.NaN),
-                new MovementStatePayload(null, Double.POSITIVE_INFINITY),
+                new MovementStatePayload(surf, Double.POSITIVE_INFINITY),
                 new MovementStatePayload(surf, -250.0),
         };
         CsMovement.setClientState(surf, 230.0);

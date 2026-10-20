@@ -147,6 +147,29 @@ public final class SurfCombatGameTests implements FabricGameTest {
         helper.succeed();
     }
 
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE, batch = "surf_cover")
+    public void rampStaircaseDoesNotInterfereWithAnalyticMoveReplay(GameTestHelper helper) {
+        ServerPlayer player = player(helper);
+        try {
+            mode(player, MovementMode.SURF);
+            for (int z = 1; z <= 3; z++) SurfRamps.place(helper.getLevel(),
+                    helper.absolutePos(new BlockPos(1, 4 - z, z)), List.of(BrushPlane.of(0, 1, 1, 1)));
+            Vec3 start = helper.absoluteVec(new Vec3(1.5, 3.8001, 1.5));
+            player.setPos(start);
+            var hull = player.getBoundingBox();
+            Vec3 slide = new Vec3(0, -1, 1);
+            for (int i = 0; i <= 20; i++) {
+                helper.assertFalse(helper.getLevel().getBlockCollisions(null, hull.move(slide.scale(i / 20.0)))
+                        .iterator().hasNext(), "resting/sliding hull never overlaps the inscribed staircase");
+            }
+            // Vanilla resolves Y first, which would hit the staircase before the horizontal slide.
+            player.move(net.minecraft.world.entity.MoverType.PLAYER, slide);
+            helper.assertTrue(player.position().distanceToSqr(start.add(slide)) < 1.0E-12,
+                    "server axis-separated replay must omit analytic staircase boxes");
+        } finally { remove(player); }
+        helper.succeed();
+    }
+
     private static void wall(GameTestHelper helper, boolean present) {
         for (int x = 0; x < 3; x++) for (int y = 1; y <= 3; y++) {
             BlockPos pos = new BlockPos(x, y, 3);

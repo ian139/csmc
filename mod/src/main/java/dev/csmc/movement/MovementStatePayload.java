@@ -1,6 +1,7 @@
 package dev.csmc.movement;
 
 import dev.csmc.CsmcMod;
+import dev.csmc.data.WeaponData;
 import dev.csmc.movement.physics.CsMovementParams;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -71,18 +72,19 @@ public record MovementStatePayload(@Nullable CsMovementParams params, double hel
     /**
      * Why this payload must not be applied, or null when it is valid. A hostile or corrupt server could otherwise
      * hand the client non-finite variables (which reach collision-query extents) or a tick rate that turns one
-     * client tick into millions of substeps. Bounds: every double finite; {@code tickRate} in
+     * client tick into millions of substeps. When active: every double finite; {@code tickRate} in
      * [{@value #MIN_TICK_RATE}, {@value #MAX_TICK_RATE}] (1..6 substeps per Minecraft tick, covering CS:GO's 64 and
      * 128 tick); speeds and accelerations within generous multiples of every shipped preset; stamina and speed
      * modifiers within their CS:GO ranges.
      */
     @Nullable
     public String validationError() {
-        if (!Double.isFinite(heldMaxSpeed) || heldMaxSpeed <= 0.0 || heldMaxSpeed > MAX_SPEED) {
+        CsMovementParams p = params;
+        // The held speed is unused when off: even a malformed value must not leave the client in its old mode.
+        if (p == null) return null;
+        if (!Double.isFinite(heldMaxSpeed) || heldMaxSpeed <= 0.0 || heldMaxSpeed > WeaponData.MAX_ALLOWED_SPEED) {
             return "heldMaxSpeed " + heldMaxSpeed;
         }
-        CsMovementParams p = params;
-        if (p == null) return null;
         if (p.tickRate() < MIN_TICK_RATE || p.tickRate() > MAX_TICK_RATE) return "tickRate " + p.tickRate();
         if (!within(p.gravity(), 0.0, MAX_ACCELERATION)) return "gravity " + p.gravity();
         if (!within(p.accelerate(), 0.0, MAX_ACCELERATE)) return "accelerate " + p.accelerate();

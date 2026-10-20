@@ -223,7 +223,7 @@ public final class SurfImportGameTests implements FabricGameTest {
         // independently of cell and trigger bounds.
         TeleportZone localZone = map.zones().get(0);
         TeleportZone badDestination = new TeleportZone("bad_destination", localZone.volumes(),
-                new Vec3(outside, 1, 0), 0, 0, true, null);
+                new Vec3(outside - (double) here.getX(), 1, 0), 0, 0, true, null);
         SurfMapConverter.Converted zoneOnly = new SurfMapConverter.Converted(List.of(), List.of(badDestination),
                 List.of(), map.summary());
         String problem = SurfImport.fitProblem("zone_only", zoneOnly, level, here);

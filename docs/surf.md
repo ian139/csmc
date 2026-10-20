@@ -75,7 +75,7 @@ When a ramp item is placed, the server chooses the planes of the new cell:
 The geometry is chosen *before* the block is placed. Because vanilla's obstruction check sees the still-empty cell,
 the item additionally checks the chosen geometry's vanilla collision (the inscribed staircase) against entities
 that block building (mobs, players with CS movement off, ...); placement fails if it would overlap one. Entities using
-analytic collision are skipped, matching their empty vanilla collision. The checked geometry is the one installed.
+analytic collision are skipped, matching movement's omission of their staircase boxes. The checked geometry is the one installed.
 
 Use the builder commands for other angles, long ramps and ridges.
 
@@ -108,14 +108,21 @@ integer block position is exact in double arithmetic for positions within 2^25 b
 
 ## Collision model
 
-- **Analytic (CS movement active for the entity):** `SurfRampBlock` returns an *empty* vanilla collision shape when
-  `AnalyticCollision.appliesTo(entity)` is true. The `MovementGeometry` provider `SurfRampGeometryProvider` instead
-  emits one `ConvexBrush` per ramp cell: the cell's world planes plus the six cell faces. The CS hull trace
-  (`ConvexBrushWorld`) collides against exact planes; adjacent cells cut from one world plane share bit-identical
-  coefficients, so there are no seams or steps between cells on a continuous ramp.
+- **Analytic (CS movement active for the entity):** the shared `BlockCollisions` movement iterator omits vanilla
+  shapes of analytic blocks when `AnalyticCollision.appliesTo(entity)` is true, on client and server (including
+  server move replay). `SurfRampBlock` itself always exposes its solid staircase to shape/clip queries.
+  The `MovementGeometry` provider `SurfRampGeometryProvider` instead emits one `ConvexBrush` per ramp cell:
+  the cell's world planes plus the six cell faces. The CS hull trace (`ConvexBrushWorld`) collides against exact
+  planes; adjacent cells cut from one world plane share bit-identical coefficients, so there are no seams or
+  steps between cells on a continuous ramp. Pose-fit checks test those same analytic solids on both sides;
+  releasing Sneak beneath a low ramp keeps the authoritative player crouched with crouching dimensions.
 - **Vanilla (everything else: CS movement off, mobs, items, projectiles):** an *inscribed* staircase — a union of
   1/8-block columns, each box entirely inside the solid with its top rounded down to 1/64 block. It never pokes above
   the true surface, so a vanilla entity can never stand above where a CS player would surf.
+- **Combat / visibility:** bullets (including real shooters), knife obstruction, flash LOS, HE/C4 exposure and
+  defuse visibility all see the entity-independent inscribed staircase, with CS movement on or off. These are
+  approximations, not exact analytic traces: collision stays inside the visible solid, up to 1/8 block per axis
+  from the surface (larger normal-distance error on arbitrary imported planes; see limits below).
 - **Outline / selection / ray picking:** the covering staircase (1/8 columns, rounded outwards), so the whole visible
   solid can be targeted.
 - The block entity syncs its planes to clients (update packet and chunk data) and persists them in NBT. Loaded or

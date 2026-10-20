@@ -381,22 +381,6 @@ public final class LocalMovement {
                 friction);
     }
 
-    /** True when {@code box} (a candidate pose box of {@code player}) does not overlap any movement-geometry solid. */
-    public static boolean clearOfGeometry(LocalPlayer player, AABB box) {
-        return INSTANCE.clear(player, box);
-    }
-
-    private boolean clear(LocalPlayer player, AABB box) {
-        ConvexBrushWorld collision = clipWorld.collect(player.level(), player, box, false);
-        if (clipWorld.analyticSolids() == 0) return true;
-        double x = CsUnits.toUnits((box.minX + box.maxX) * 0.5);
-        double y = CsUnits.toUnits(box.minY);
-        double z = CsUnits.toUnits((box.minZ + box.maxZ) * 0.5);
-        collision.traceHull(x, y, z, x, y, z, CsUnits.toUnits(box.getXsize() * 0.5), CsUnits.toUnits(box.getYsize()),
-                trace);
-        return !trace.startSolid;
-    }
-
     /**
      * Hand-off movement for analytic players ({@link AnalyticCollision}): vanilla collision ignores movement
      * geometry for them, so {@code collided} (vanilla's result) is swept against those solids and slid along them

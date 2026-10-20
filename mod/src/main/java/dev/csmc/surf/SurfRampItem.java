@@ -56,8 +56,8 @@ public final class SurfRampItem extends BlockItem {
 
     /**
      * Whether {@code geometry}'s vanilla collision at {@code pos} (the inscribed staircase) is free of building-blocking
-     * entities; entities using analytic collision ({@link AnalyticCollision#appliesTo}) get an empty vanilla shape
-     * and never obstruct. Mirrors {@code EntityGetter.isUnobstructed}.
+     * entities; entities using analytic collision ({@link AnalyticCollision#appliesTo}) omit these boxes in movement
+     * queries and never obstruct placement. Mirrors {@code EntityGetter.isUnobstructed}.
      */
     public static boolean isUnobstructed(Level level, BlockPos pos, RampGeometry geometry) {
         VoxelShape shape = geometry.inscribedCollision().move(pos.getX(), pos.getY(), pos.getZ());

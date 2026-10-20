@@ -29,6 +29,10 @@ matching weapon, or a result that fails weapon validation is logged (`Ignoring w
 ignored as a whole; the weapon keeps its pre-override definition and the reload still succeeds. Only deviations are
 stored: the bundled files never restate CS2 numbers, which keep coming from the user's own export.
 
+Both unscoped and scoped `max_speed` must be finite, positive and at most 1,000,000 units/s, matching the
+movement-state protocol's held-speed bound. An over-limit override is rejected as a whole through the same
+invalid-override path.
+
 ## Roles
 
 | Role | Weapons | Wins at | Pays with |
@@ -36,10 +40,10 @@ stored: the bundled files never restate CS2 numbers, which keep coming from the 
 | Pistol (sidearm) | glock, hkp2000, usp_silencer, p250, fiveseven, tec9, cz75a, deagle, elite, revolver | close | low damage per shot, weak vs armor (except Five-SeveN/Tec-9/Deagle/R8), fire penalty at range |
 | SMG (close range, mobility) | mac10, mp9, mp7, mp5sd, ump45, p90, bizon | close | steep falloff (0.75–0.87), low armor ratio, rifles win from medium range |
 | Rifle (all-round) | famas, galilar, ak47, m4a1, m4a1_silencer, aug, sg556 | medium | slower close kills than SMGs and shotguns, slower than snipers at long range |
-| Sniper (one-shot, slow) | ssg08, awp, m14 | long | 32–48 RPM, small magazines, poor hip fire, slower walking only while scoped (scoped `max_speed`), 8-round sniper ammo (M14: rifle ammo); only the AWP one-shots a kevlar body |
+| Sniper (one-shot, slow) | ssg08, awp, m14 | long | 32–48 RPM, small magazines, poor hip fire, slower walking only while scoped when CS movement is off (scoped `max_speed`); with CS movement on, unscoped `max_speed` sets run speed and the scope ratio slows it further; 8-round sniper ammo (M14: rifle ammo); only the AWP one-shots a kevlar body |
 | Marksman (hold-to-fire) | scar20, g3sg1 | long | no one-shot body, expensive sniper ammo |
 | Shotgun (close burst) | nova, xm1014, mag7, sawedoff | close | collapses at long range (spread 0.038–0.062, falloff 0.45–0.7), 8-shell yield, slow reload |
-| Machine gun (suppressive) | m249, negev | medium | 5.5 s reload; the low `max_speed` (150–195) does not slow walking unscoped, it lowers the walking speed at which movement inaccuracy starts, so they must stand still to stay accurate |
+| Machine gun (suppressive) | m249, negev | medium | 5.5 s reload; when CS movement is off, the low `max_speed` (150–195) does not slow walking unscoped, it lowers the walking speed at which movement inaccuracy starts; with CS movement on it also sets the slower run speed, so they must stand still to stay accurate |
 | Zeus | taser | close (7.5 blocks) | one charge, then a 30-second interruptible manual reload |
 
 ## Deviations from CS2

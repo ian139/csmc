@@ -87,6 +87,8 @@ public record WeaponData(
     public static final int DEFAULT_PELLETS = 1;
     /** CS unarmed run speed, units per second. */
     public static final double DEFAULT_MAX_SPEED = 250.0;
+    /** Highest accepted weapon/held movement speed in units/s; shared with the movement-state protocol. */
+    public static final double MAX_ALLOWED_SPEED = 1_000_000.0;
     public static final double DEFAULT_SPREAD_BASE = 0.0;
     public static final boolean DEFAULT_AUTOMATIC = false;
 
@@ -165,7 +167,7 @@ public record WeaponData(
         public Scoped {
             Objects.requireNonNull(inaccuracy, "scoped.inaccuracy");
             requireNonNegative("scoped.spread_base", spreadBase);
-            requirePositive("scoped.max_speed", maxSpeed);
+            requireMaxSpeed("scoped.max_speed", maxSpeed);
             requirePositive("scoped.cycle_time_s", cycleTimeS);
         }
     }
@@ -316,7 +318,7 @@ public record WeaponData(
         if (pellets < 1) {
             throw new IllegalArgumentException("pellets must be >= 1, got " + pellets);
         }
-        requirePositive("max_speed", maxSpeed);
+        requireMaxSpeed("max_speed", maxSpeed);
         requireNonNegative("spread_base", spreadBase);
         if (ammoType.isBlank()) {
             throw new IllegalArgumentException("ammo_type must not be blank");
@@ -647,6 +649,13 @@ public record WeaponData(
     private static void requirePositive(String key, double value) {
         if (!(value > 0.0) || !Double.isFinite(value)) {
             throw new IllegalArgumentException(key + " must be a positive finite number, got " + value);
+        }
+    }
+
+    private static void requireMaxSpeed(String key, double value) {
+        requirePositive(key, value);
+        if (value > MAX_ALLOWED_SPEED) {
+            throw new IllegalArgumentException(key + " must be at most " + MAX_ALLOWED_SPEED + ", got " + value);
         }
     }
 

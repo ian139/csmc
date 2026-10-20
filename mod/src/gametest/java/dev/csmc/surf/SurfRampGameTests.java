@@ -81,7 +81,7 @@ public final class SurfRampGameTests implements FabricGameTest {
     }
 
     @GameTest(template = FabricGameTest.EMPTY_STRUCTURE)
-    public void collisionIsEmptyForAnalyticEntitiesAndInscribedOtherwise(GameTestHelper helper) {
+    public void onlyMovementQueriesOmitAnalyticRampShapes(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
         BlockPos pos = helper.absolutePos(new BlockPos(3, 1, 3));
         helper.assertTrue(SurfRamps.place(level, pos, slope()), "place");
@@ -91,12 +91,17 @@ public final class SurfRampGameTests implements FabricGameTest {
         Predicate<Entity> previous = currentPredicate();
         AnalyticCollision.setPredicate(previous.or(entity -> entity == analytic));
         try {
-            helper.assertTrue(state.getCollisionShape(level, pos, CollisionContext.of(analytic)).isEmpty(),
-                    "analytic entities get an empty vanilla collision shape");
             var inscribed = state.getCollisionShape(level, pos, CollisionContext.of(vanilla));
             helper.assertFalse(inscribed.isEmpty(), "other entities collide with the staircase");
             helper.assertTrue(state.getCollisionShape(level, pos, CollisionContext.empty()).equals(inscribed),
                     "no-entity contexts get the staircase");
+            helper.assertTrue(state.getCollisionShape(level, pos, CollisionContext.of(analytic)).equals(inscribed),
+                    "direct analytic-entity queries see solid cover");
+            AABB region = new AABB(pos).deflate(0.01);
+            helper.assertFalse(level.getBlockCollisions(analytic, region).iterator().hasNext(),
+                    "movement iterator omits analytic ramp boxes");
+            helper.assertTrue(level.getBlockCollisions(vanilla, region).iterator().hasNext(),
+                    "movement off retains the staircase");
             BrushPlane world = SurfRamps.worldPlanes(level, pos).get(0);
             for (AABB box : inscribed.move(pos.getX(), pos.getY(), pos.getZ()).toAabbs()) {
                 helper.assertTrue(world.signedDistance(box.minX, box.maxY, box.maxZ) <= 1.0E-9

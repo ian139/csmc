@@ -280,10 +280,13 @@ public final class MeleeSystem {
         double damage = absorbed.healthDamage();
         ItemStack armor = target.getItemBySlot(EquipmentSlot.CHEST);
         float health = (float) (damage * Ballistics.CS_TO_MC_HEALTH);
+        float previousHealth = target.getHealth();
+        float previousAbsorption = target.getAbsorptionAmount();
         boolean hurt = target.hurt(source(level, attacker), health);
         if (hurt) {
             if (absorbed.armorWear() > 0 && armor.isDamageableItem()
-                    && target.getItemBySlot(EquipmentSlot.CHEST) == armor) {
+                    && (target.getHealth() < previousHealth || target.getAbsorptionAmount() < previousAbsorption)) {
+                // The absorbing stack can already have transferred to a death drop.
                 armor.hurtAndBreak(absorbed.armorWear(), target, EquipmentSlot.CHEST);
             }
             // Modest push away from the attacker; the knife damage type is tagged no_knockback so vanilla's

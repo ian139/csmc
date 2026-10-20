@@ -303,7 +303,7 @@ Fragile materials shatter on a positive hit. Wood needs fewer hits than soil, st
 
 ## Armor
 
-`csmc:kevlar_vest` and `csmc:kevlar_helmet` are real chest/head armor in the Firearms tab. They need no exported assets. Vest: **10 vanilla defense, 4 toughness, 640 durability**; helmet: **4 defense, 4 toughness, 440 durability**. Each has 0.1 knockback resistance and enchantability 15. Repair either with **iron ingots** in an anvil. Both support ordinary armor enchantments.
+`csmc:kevlar_vest` and `csmc:kevlar_helmet` are real chest/head armor in the Firearms tab. They need no exported assets. Vest: **6 vanilla defense, 0 toughness, 640 durability**; helmet: **2 defense, 0 toughness, 440 durability**. Their ordinary defense is iron-equivalent: kevlar is bullet-resistant armor, not a netherite replacement. Each has 0.1 knockback resistance and enchantability 15. Repair either with **iron ingots** in an anvil. Both support ordinary armor enchantments.
 
 Craft one vest with `S_S/ILI/ILI`, or one helmet with `III/LSL` (`S` string, `I` iron ingot, `L` leather). These recipes use vanilla materials and have distinct ingredient grids.
 
@@ -319,13 +319,15 @@ Bullet/knife protection uses the **covering piece's material**, not total armor 
 | Netherite | 0.80 | 32.8 | 39.2 |
 | CSMC kevlar | 1.00 | 31 | 39 |
 
-All table damage is **CS units**, before the normal ×0.2 Minecraft-health conversion. Given post-hit-group/range/penetration damage `D`, `r = clamp(weapon armorRatio × 0.5, 0, 1)` and `H = D × (1 − s × (1 − r))`. Kevlar therefore matches the CS baseline `H = D × r`, while other armor gives less reduction. Headshots consult only the helmet; chest/stomach/generic hits (including arms) consult only the vest/chestplate. **Leg hits are never covered**, even with leggings/boots. Armor must be an ArmorItem with positive defense, correct equipment slot, and remaining durability; arbitrary items placed in armor slots do not protect.
+All table damage is **CS units**, before the normal ×0.2 Minecraft-health conversion. Given post-hit-group/range/penetration damage `D`, `r = clamp(weapon armorRatio × 0.5, 0, 1)` and `H = D × (1 − s × (1 − r))`. Kevlar therefore matches the CS baseline `H = D × r`, while other armor gives less reduction. Headshots consult only the helmet; chest/stomach/generic hits (including arms) consult only the vest/chestplate. **Leg hits are never covered**, even with leggings/boots. The covering stack must have a positive effective armor-attribute contribution applicable to that slot and remaining durability. Modded items need not extend ArmorItem: qualifying unknown equipment uses strength 0.20. A kevlar stack whose effective attributes give zero armor does not protect; ordinary non-armor items placed in armor slots do not protect.
 
-An accepted damaging hit wears only its covering piece by `floor((D − H) × armorBonus)` durability (knives use bonus 0.5). Vanilla `hurtAndBreak` applies Unbreaking and break events. A piece with one durability left protects that hit fully, then breaks; subsequent hits are unprotected. ArmorModel is pure: PvP/team guards run before armor mutation, and rejected/invulnerable hits cause no wear.
+An accepted hit that removes health or absorption wears only its covering piece by `floor((D − H) × armorBonus)` durability (knives use bonus 0.5). Vanilla `hurtAndBreak` applies Unbreaking and break events. A piece with one durability left protects that hit fully, then breaks, including when a lethal hit already transferred it into a death drop; replacement equipment is never worn. Subsequent hits are unprotected. ArmorModel is pure: PvP/team guards run before armor mutation, and rejected/invulnerable hits or projectile dodges cause no wear.
 
 Bullets and knives retain `bypasses_armor`, `bypasses_cooldown`, and `no_knockback`, so vanilla defense **never reduces their damage a second time**. They do not bypass enchantments. Bullets additionally have `is_projectile`: Projectile Protection and Protection use vanilla's global equipment EPF after custom absorption (4% per EPF, capped at 20). Thus Projectile Protection IV gives 32% additional reduction, Protection IV 16%; they do not change the custom wear calculation. Knives are not projectiles, so only applicable vanilla enchantments such as Protection reduce them.
 
-**HE/fire decision:** retain vanilla damage rules, not ArmorModel. HE uses an explosion source (vanilla defense/toughness and Blast Protection apply); incendiary/molotov uses `in_fire` (vanilla fire rules and Fire Protection apply). Neither gets a second CS absorption/wear pass. Kevlar's stronger vanilla stats help against HE and ordinary attacks; they do not make it fireproof.
+**Endermen:** hitscan bullets explicitly skip only the Enderman projectile-dodge predicate, retaining projectile classification for enchantments and all normal damage guards. Bullets therefore damage Endermen even when teleporting is possible or blocked. Ordinary projectiles retain vanilla dodge behavior. Shields remain bypassed by the existing `bypasses_armor` tag (which vanilla includes in `bypasses_shield`).
+
+**HE/fire decision:** retain vanilla damage rules, not ArmorModel. HE uses an explosion source (vanilla defense/toughness and Blast Protection apply); incendiary/molotov uses `in_fire` (vanilla fire rules and Fire Protection apply). Neither gets a second CS absorption/wear pass. Kevlar's iron-equivalent ordinary defense helps against HE and ordinary attacks; it is not fireproof.
 
 
 ## Knives

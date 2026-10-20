@@ -360,10 +360,14 @@ public final class Ballistics {
         if (entity instanceof LivingEntity living && !source.is(DamageTypeTags.BYPASSES_COOLDOWN)) {
             living.invulnerableTime = 0; // fallback source only: keep automatic fire from being swallowed
         }
+        float previousHealth = entity instanceof LivingEntity living ? living.getHealth() : 0.0F;
+        float previousAbsorption = entity instanceof LivingEntity living ? living.getAbsorptionAmount() : 0.0F;
         boolean hurt = entity.hurt(source, healthDamage);
         if (hurt) {
             if (entity instanceof LivingEntity living && armorSlot != null && armorWear >= 1
-                    && armor.isDamageableItem() && living.getItemBySlot(armorSlot) == armor) {
+                    && armor.isDamageableItem()
+                    && (living.getHealth() < previousHealth || living.getAbsorptionAmount() < previousAbsorption)) {
+                // hurt() can drop/clear equipment on death. Wear the captured absorbing stack, never a replacement.
                 armor.hurtAndBreak(armorWear, living, armorSlot);
             }
             level.sendParticles(ParticleTypes.DAMAGE_INDICATOR, location.x, location.y, location.z, 2, 0.1, 0.1, 0.1, 0.1);

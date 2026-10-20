@@ -10,6 +10,7 @@ import dev.csmc.item.HealthshotItem;
 import dev.csmc.network.EquipmentActionPayload;
 import dev.csmc.network.EquipmentEventPayload;
 import dev.csmc.viewmodel.EquipmentUseGate;
+import dev.csmc.viewmodel.EquipmentActionHands;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -45,6 +46,8 @@ public final class EquipmentClient {
     /** Bomb entity id this client is holding use on, or -1. */
     private static int defuseTarget = -1;
     private static int heartbeatIn;
+    /** The hand each actor's inject/plant started in; cancel/complete stop that hand's playback. */
+    private static final EquipmentActionHands<InteractionHand, Item> ACTION_HANDS = new EquipmentActionHands<>();
 
     private EquipmentClient() {}
 
@@ -85,6 +88,7 @@ public final class EquipmentClient {
         lastItem = null;
         defuseTarget = -1;
         trackedLevel = null;
+        ACTION_HANDS.clear();
     }
 
     private static void tick(Minecraft client) {
@@ -99,6 +103,7 @@ public final class EquipmentClient {
             EquipmentHud.clearUse();
             defuseTarget = -1;
             trackedLevel = client.level;
+            ACTION_HANDS.clear();
         }
         CachedEquipmentSounds.tick();
 
@@ -170,26 +175,28 @@ public final class EquipmentClient {
         boolean self = client.player != null && owner == client.player.getId();
         float seconds = ("healthshot".equals(id) ? HealthshotItem.USE_TICKS : C4Item.PLANT_TICKS) / 20f;
         int kind = "healthshot".equals(id) ? EquipmentHud.INJECT : EquipmentHud.PLANT;
+        Item item = "healthshot".equals(id) ? EquipmentRegistry.HEALTHSHOT : EquipmentRegistry.C4;
         switch (payload.event()) {
             case "start" -> {
                 CachedEquipmentSounds.stopTimeline(owner);
                 CachedEquipmentSounds.timeline(owner, id, "use", seconds, 0);
-                animate(entity, id, seconds, 0);
+                animate(entity, item, ACTION_HANDS.start(owner, item, hand(entity, item)), seconds, 0);
                 if (self) EquipmentHud.use(kind, 0, seconds);
             }
             case "progress" -> {
-                animate(entity, id, seconds, payload.progress());
+                animate(entity, item, ACTION_HANDS.progress(owner, item, hand(entity, item)), seconds,
+                        payload.progress());
                 if (self) EquipmentHud.use(kind, payload.progress(), seconds);
             }
             case "cancel" -> {
                 CachedEquipmentSounds.stopTimeline(owner);
-                stopAnimation(entity, id);
+                CachedGunRendering.cancelEquipment(owner, ACTION_HANDS.end(owner, item), item);
                 if (self) EquipmentHud.clearUse();
             }
             case "complete" -> {
                 CachedEquipmentSounds.play(owner, id, "healthshot".equals(id) ? "success" : "plant",
                         payload.x(), payload.y(), payload.z(), CachedEquipmentSounds.HANDLING_RANGE);
-                stopAnimation(entity, id);
+                CachedGunRendering.cancelEquipment(owner, ACTION_HANDS.end(owner, item), item);
                 if (self) EquipmentHud.clearUse();
             }
             default -> { }
@@ -221,28 +228,23 @@ public final class EquipmentClient {
         }
     }
 
-    /** Rebases the actor's held clip to the server's progress (local and remote players alike). */
-    private static void animate(Entity entity, String id, float seconds, float progress) {
-        if (!(entity instanceof Player player)) return;
-        InteractionHand hand = hand(player, id);
-        if (hand != null) {
-            CachedGunRendering.playEquipment(player.getItemInHand(hand), player.getId(), hand, "use", seconds, progress);
-        }
+    /**
+     * Rebases the actor's clip in its action's start hand to the server's progress (local and remote players alike).
+     * Once that hand no longer holds the item, its retained stack keeps the running clip; it never moves to the other
+     * hand.
+     */
+    private static void animate(Entity entity, Item item, InteractionHand hand, float seconds, float progress) {
+        if (!(entity instanceof Player player) || hand == null) return;
+        ItemStack stack = player.getItemInHand(hand);
+        if (stack.getItem() == item) CachedGunRendering.playEquipment(stack, player.getId(), hand, "use", seconds, progress);
     }
 
-    /** Stops only this actor's clip; a consumed or replaced hand stack no longer names the hand, so null cancels both. */
-    private static void stopAnimation(Entity entity, String id) {
-        if (!(entity instanceof Player player)) return;
-        Item item = "healthshot".equals(id) ? EquipmentRegistry.HEALTHSHOT : EquipmentRegistry.C4;
-        CachedGunRendering.cancelEquipment(player.getId(), hand(player, id), item);
-    }
-
-    private static InteractionHand hand(Player player, String id) {
-        if (player.isUsingItem() && id.equals(CachedGunRendering.equipmentId(player.getUseItem().getItem()))) {
-            return player.getUsedItemHand();
-        }
+    /** Hand discovery for an action's first event only; null when the actor is untracked or holds no such item. */
+    private static InteractionHand hand(Entity entity, Item item) {
+        if (!(entity instanceof Player player)) return null;
+        if (player.isUsingItem() && player.getUseItem().getItem() == item) return player.getUsedItemHand();
         for (InteractionHand hand : InteractionHand.values()) {
-            if (id.equals(CachedGunRendering.equipmentId(player.getItemInHand(hand).getItem()))) return hand;
+            if (player.getItemInHand(hand).getItem() == item) return hand;
         }
         return null;
     }

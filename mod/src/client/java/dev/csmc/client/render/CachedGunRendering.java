@@ -342,6 +342,18 @@ public final class CachedGunRendering implements ClientModInitializer {
         }
     }
 
+    /** Read-only cue shared with procedural third-person poses; never changes viewmodel playback. */
+    public static ViewmodelCue thirdPersonCue(int entityId, ResourceLocation weapon) {
+        var player = Minecraft.getInstance().player;
+        if (player != null && entityId == player.getId()) {
+            return heldPlayback != null && heldPlayback.item instanceof SkinnableWeapon held
+                    && held.weaponId().equals(weapon) && player.getMainHandItem().getItem() == heldPlayback.item
+                    && player.getInventory().selected == heldPlayback.slot ? heldPlayback.playback : null;
+        }
+        EntityPlayback remote = ENTITY_PLAYBACK.get(entityId);
+        return remote != null && remote.weapon.equals(weapon) ? remote.playback : null;
+    }
+
     public static void inspectEvent(dev.csmc.network.GunInspectPayload event) {
         Minecraft client = Minecraft.getInstance();
         if (!event.active()) {

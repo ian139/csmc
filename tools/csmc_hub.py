@@ -19,8 +19,10 @@ Install order (the three generators may be run in any order, but the console ord
 Administrators are the players carrying tag `csmc_admin` (/tag NAME add csmc_admin); everybody
 else is forced into adventure mode, kept inside the three areas and cannot be hurt in safe zones.
 
-The hub is a pure data pack: no command blocks, no Java changes. `csmc_hub:tick` is registered in
-#minecraft:tick and also polls the pressure plates, so there is no redstone to break.
+The hub adds no Java of its own and no command blocks. `csmc_hub:tick` is registered in #minecraft:tick and
+also polls the pressure plates, so there is no redstone to break. It does need the mod's per-player movement
+override (tag csmc_movement_<mode>): every player gets csmc_movement_bhop outside the two arenas and
+csmc_movement_competitive inside them.
 """
 import argparse
 import json
@@ -295,12 +297,25 @@ def build(floor, pve_floor, ws_floor):
         'tag @s add csmc_safe',
     ]
     f['leave_safe'] = ['effect clear @s minecraft:resistance', 'tag @s remove csmc_safe']
+    # Movement mode per player (csmc_movement_<mode> tag overrides the gamerule): auto-bhop everywhere except
+    # inside the two arenas. The tag must be the only csmc_movement_* tag, because the mod picks the first in
+    # off, competitive, bhop, surf order. Re-tagging only happens on a change so the client is not resynced.
+    arenas = (pve_arena, ws_map)
+    in_arena = ' '.join(f'unless entity @s[{box_selector(box)}]' for box in arenas)
+    for mode in ('bhop', 'competitive'):
+        others = ','.join(f'tag=!csmc_movement_{m}' for m in ('off', 'competitive', 'bhop', 'surf') if m != mode)
+        f[f'set_{mode}'] = [f'tag @s remove csmc_movement_{m}' for m in ('off', 'competitive', 'bhop', 'surf') if m != mode]
+        f[f'set_{mode}'].append(f'tag @s add csmc_movement_{mode}')
+        f[f'check_{mode}'] = [f'execute unless entity @s[tag=csmc_movement_{mode},{others}] run function {NS}:set_{mode}']
     f['tick'] = [
         f'gamemode adventure @a[tag=!{ADMIN},gamemode=!adventure]',
         # Void world: anything outside the union of the three areas (which includes everything below y 40) goes home.
         f'execute as @a[tag=!{ADMIN}] at @s {outside} run function {NS}:return_to_hub',
         f'execute as @a[tag=csmc_safe] at @s {not_safe} run function {NS}:leave_safe',
         *[f'execute as @a[{box_selector(box)}] run function {NS}:safe' for box in safe_boxes],
+        # Auto-bhop in the hub, the lobbies and in transit; competitive (no auto-bhop) inside the arenas.
+        *[f'execute as @a[{box_selector(box)}] run function {NS}:check_competitive' for box in arenas],
+        f'execute as @a at @s {in_arena} run function {NS}:check_bhop',
         f'kill @e[type=minecraft:item,{box_selector(hub)}]',
         f'function {NS}:fix_villagers',
         plate_check(pve_plate, 'to_pve'),

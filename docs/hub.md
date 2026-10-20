@@ -64,6 +64,7 @@ An **administrator** is a player with the tag `csmc_admin`: `/tag NAME add csmc_
 | Safe zones | Hub and both lobbies (not the arena or map boxes): `resistance` level 5 (no particles) and `saturation`, 1 s refreshed every tick. Resistance V removes all damage that does not bypass resistance; `csmc:bullet` is only tagged `bypasses_armor`, `bypasses_cooldown`, `is_projectile` and `no_knockback`, so bullets are absorbed too. Leaving a safe zone clears the effect once. |
 | Dropped items | Item entities inside the hub box are removed every tick. Nothing is removed in the Workshop area (its dropped property stays) or the PvE area (its own regeneration handles it). |
 | Villagers | Every villager (PvE visitors, Workshop shop) gets `Invulnerable`, `PersistenceRequired`, `NoAI`, `Silent` the tick after it appears. |
+| Movement mode | Needs the per-player override from `docs/movement.md`: the tag `csmc_movement_<mode>` replaces the `csmcMovement` gamerule for that player. Every tick, every player (admins too) holds exactly one `csmc_movement_*` tag: `csmc_movement_competitive` while inside the PvE arena box or the Workshop map box, `csmc_movement_bhop` everywhere else (hub, both lobbies and in transit). So auto-bhop is on outside the arenas and off inside them. Tags are only rewritten when they are wrong, so clients are not resynced every tick. The gamerule stays `competitive` as the fallback for a player the pack has not reached yet. |
 
 ### Pinned in `csmc_hub:setup`
 

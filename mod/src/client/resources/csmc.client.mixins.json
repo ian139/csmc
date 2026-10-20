@@ -1,0 +1,26 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.csmc.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "SoundBufferLibraryMixin",
+    "ItemInHandLayerMixin",
+    "ViewmodelCameraMixin",
+    "InspectKeyMappingMixin",
+    "KnifeInputMixin",
+    "KnifeKeyEdgeMixin",
+    "ScopeGameRendererMixin",
+    "ScopeMouseMixin",
+    "ScopeMinecraftMixin",
+    "ScopeGuiMixin",
+    "ScopeUseKeyMixin",
+    "SoundEngineAccessor",
+    "SoundManagerAccessor",
+    "InventoryScreenGloveMixin",
+    "CreativeInventoryGloveMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

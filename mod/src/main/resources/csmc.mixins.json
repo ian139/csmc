@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.csmc.ballistics.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "BlockDropMixin",
+    "GrenadeCollideInvoker"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

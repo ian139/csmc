@@ -73,6 +73,8 @@ public final class ThirdPersonDevHarness {
     private static final int CONNECT_ATTEMPTS = 10;
     /** Observer teleports this many ticks before each shot. */
     private static final int FRAME_LEAD = 5;
+    /** Actor taps jump this many ticks before each mid-stage shot; a vanilla jump peaks about 6 ticks in. */
+    private static final int JUMP_LEAD = 5;
     private static final List<String> KINDS =
             List.of("idle", "walk", "sprint", "crouch", "crouchwalk", "jump", "attack", "use", "usehold");
     private static final String[] ANGLES = {"front", "side", "back"};
@@ -337,7 +339,10 @@ public final class ThirdPersonDevHarness {
             case "sprint" -> (key == Key.FORWARD || key == Key.SPRINT) && moving;
             case "crouch" -> key == Key.SNEAK && t >= 2 && t < end;
             case "crouchwalk" -> (key == Key.SNEAK && t >= 2 && t < end) || (key == Key.FORWARD && moving);
-            case "jump" -> key == Key.JUMP && t >= 10 && t < end && (t - 10) % 20 == 0;
+            // One tap JUMP_LEAD ticks before each mid-stage observer shot puts the shot near the jump apex; the
+            // ~12-tick jump lands before the next tap and long before the next stage's teleport.
+            case "jump" -> key == Key.JUMP && (t == shotTick(0) - JUMP_LEAD || t == shotTick(1) - JUMP_LEAD
+                    || t == shotTick(2) - JUMP_LEAD);
             case "attack" -> key == Key.ATTACK && (t == 20 || t == stageTicks / 2 + 10);
             case "use" -> key == Key.USE && (t == 20 || t == stageTicks / 2 + 10);
             case "usehold" -> key == Key.USE && t >= 10 && t < stageTicks - 20;

@@ -3,6 +3,7 @@ package dev.csmc.client.sound;
 import dev.csmc.CsmcMod;
 import dev.csmc.data.CachePaths;
 import dev.csmc.viewmodel.EquipmentSoundPlan;
+import dev.csmc.viewmodel.SoundCueTimeline;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,6 +11,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
 import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.minecraft.client.Minecraft;
@@ -30,7 +32,10 @@ import net.minecraft.world.entity.Entity;
 /**
  * Healthshot, C4 and defuse-kit sounds from this client's CS2 export cache ({@link EquipmentSoundPlan}). Every
  * sound has an owner entity id (the actor or the planted bomb): {@link #stop} drops the owner's scheduled cues and
- * stops its playing instances, so a cancelled inject or defuse goes silent at once. A missing cache file stays
+ * stops its playing instances, so a cancelled inject or defuse goes silent at once. Files play as mono buffers
+ * ({@link CachedSoundFiles#monoLocation}) so they are positional. A cue starts only once its buffer has decoded and
+ * its owner's generation is still current ({@link SoundCueTimeline}), so vanilla never waits on a decode and a
+ * cancelled cue cannot start later. Scheduling stands still while the game is paused. A missing cache file stays
  * silent. Client thread only; everything is cleared on {@link #clear} and resource reload.
  */
 public final class CachedEquipmentSounds {
@@ -39,12 +44,11 @@ public final class CachedEquipmentSounds {
     public static final int EXPLODE_RANGE = 160;
     private static final RandomSource RANDOM = RandomSource.create();
     private static final Map<String, EquipmentSoundPlan> PLANS = new HashMap<>();
-    private static final List<Pending> PENDING = new ArrayList<>();
+    private static final SoundCueTimeline<Request> CUES = new SoundCueTimeline<>();
     private static final List<OwnedSound> PLAYING = new ArrayList<>();
-    private static long tick;
 
-    private record Pending(int owner, long dueTick, String id, List<String> files, boolean follow,
-                           double x, double y, double z, int range) {}
+    /** One chosen file; following requests take their owner's eye position when they start. */
+    private record Request(String id, String file, boolean follow, double x, double y, double z, int range) {}
 
     private CachedEquipmentSounds() {}
 
@@ -76,7 +80,7 @@ public final class CachedEquipmentSounds {
             CsmcMod.LOGGER.warn("[csmc sound] Cannot read equipment sounds for {}; staying silent", id, e);
         }
         PLANS.put(id, plan);
-        for (String file : plan.allFiles()) CachedGunSounds.buffer(CachedSoundFiles.location(id, file));
+        for (String file : plan.allFiles()) CachedGunSounds.buffer(CachedSoundFiles.monoLocation(id, file));
         return plan;
     }
 
@@ -89,16 +93,18 @@ public final class CachedEquipmentSounds {
         float skip = Math.max(0, Math.min(1, progress)) * Math.max(0, seconds);
         for (EquipmentSoundPlan.Cue cue : cues) {
             if (progress > 0 && cue.seconds() < skip) continue;
-            long due = tick + Math.round((cue.seconds() - (progress > 0 ? skip : 0)) * 20);
-            PENDING.add(new Pending(owner, due, id, cue.files(), true, 0, 0, 0, HANDLING_RANGE));
+            long delay = Math.round((cue.seconds() - (progress > 0 ? skip : 0)) * 20);
+            CUES.schedule(owner, true, delay, new Request(id, pick(cue.files()), true, 0, 0, 0, HANDLING_RANGE));
         }
-        playDue();
+        dispatch(CUES.drain(paused()));
     }
 
     /** Plays one file of a server-event sound action at a fixed position. */
     public static void play(int owner, String id, String soundAction, double x, double y, double z, int range) {
         List<String> files = prepare(id).files(soundAction);
-        if (!files.isEmpty()) start(new Pending(owner, tick, id, files, false, x, y, z, range));
+        if (files.isEmpty()) return;
+        CUES.schedule(owner, false, 0, new Request(id, pick(files), false, x, y, z, range));
+        dispatch(CUES.drain(paused()));
     }
 
     /** Drops the owner's scheduled cues and stops all its playing sounds (cancelled defuse, explosion). */
@@ -115,7 +121,7 @@ public final class CachedEquipmentSounds {
     }
 
     private static void stop(int owner, boolean timelineOnly) {
-        PENDING.removeIf(pending -> pending.owner == owner);
+        CUES.cancel(owner, timelineOnly);
         SoundManager manager = Minecraft.getInstance().getSoundManager();
         for (int i = PLAYING.size() - 1; i >= 0; i--) {
             OwnedSound sound = PLAYING.get(i);
@@ -126,7 +132,7 @@ public final class CachedEquipmentSounds {
     }
 
     public static void clear() {
-        PENDING.clear();
+        CUES.clear();
         if (!PLAYING.isEmpty()) {
             SoundManager manager = Minecraft.getInstance().getSoundManager();
             for (OwnedSound sound : PLAYING) manager.stop(sound);
@@ -134,43 +140,58 @@ public final class CachedEquipmentSounds {
         }
     }
 
+    /** Advances scheduled cues unless the game is paused; finished instances are forgotten either way. */
     public static void tick() {
-        tick++;
-        playDue();
+        dispatch(CUES.advance(paused()));
         if (PLAYING.isEmpty()) return;
         SoundManager manager = Minecraft.getInstance().getSoundManager();
         PLAYING.removeIf(sound -> !manager.isActive(sound));
     }
 
-    private static void playDue() {
-        for (int i = 0; i < PENDING.size(); ) {
-            Pending pending = PENDING.get(i);
-            if (pending.dueTick > tick) {
-                i++;
-                continue;
-            }
-            PENDING.remove(i);
-            start(pending);
-        }
+    private static boolean paused() {
+        return Minecraft.getInstance().isPaused();
     }
 
-    private static void start(Pending pending) {
+    private static String pick(List<String> files) {
+        return files.get(RANDOM.nextInt(files.size()));
+    }
+
+    private static void dispatch(List<SoundCueTimeline.Cue<Request>> cues) {
+        for (SoundCueTimeline.Cue<Request> cue : cues) start(cue);
+    }
+
+    /**
+     * Plays a due cue whose buffer is ready. An undecoded buffer defers the cue: on success it is requeued (and
+     * dropped there if cancelled or cleared meanwhile), on failure it stays silent. Playing only completed buffers
+     * makes vanilla attach the buffer synchronously, so a later {@link SoundManager#stop} always wins.
+     */
+    private static void start(SoundCueTimeline.Cue<Request> cue) {
         Minecraft client = Minecraft.getInstance();
+        Request request = cue.payload();
+        ResourceLocation id = CachedSoundFiles.monoLocation(request.id, request.file);
+        CompletableFuture<?> buffer = CachedGunSounds.buffer(id);
+        if (!buffer.isDone()) {
+            buffer.whenCompleteAsync((decoded, error) -> {
+                if (error != null) return;
+                CUES.requeue(cue);
+                dispatch(CUES.drain(paused()));
+            }, client);
+            return;
+        }
+        if (buffer.isCompletedExceptionally()) return;
         ClientLevel level = client.level;
         if (level == null) return;
-        double x = pending.x, y = pending.y, z = pending.z;
-        if (pending.follow) {
-            Entity entity = level.getEntity(pending.owner);
+        double x = request.x, y = request.y, z = request.z;
+        if (request.follow) {
+            Entity entity = level.getEntity(cue.owner());
             if (entity == null) return;
             x = entity.getX();
             y = entity.getEyeY();
             z = entity.getZ();
         }
-        String file = pending.files.get(RANDOM.nextInt(pending.files.size()));
-        ResourceLocation id = CachedSoundFiles.location(pending.id, file);
         Sound sound = new Sound(id, ConstantFloat.of(1), ConstantFloat.of(1), 1, Sound.Type.FILE, false, false,
-                pending.range);
-        OwnedSound instance = new OwnedSound(sound, pending.owner, pending.follow, x, y, z);
+                request.range);
+        OwnedSound instance = new OwnedSound(sound, cue.owner(), request.follow, x, y, z);
         client.getSoundManager().play(instance);
         PLAYING.add(instance);
     }

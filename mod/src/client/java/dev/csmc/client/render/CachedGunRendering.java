@@ -17,6 +17,7 @@ import dev.csmc.item.GunItem;
 import dev.csmc.item.KnifeItem;
 import dev.csmc.melee.KnifeClipChooser;
 import dev.csmc.viewmodel.ReferencedGeometry;
+import dev.csmc.viewmodel.EquipmentPlaybackOwner;
 import dev.csmc.viewmodel.ViewmodelFraming;
 import dev.csmc.viewmodel.ShotCorrelator;
 import dev.csmc.viewmodel.ViewmodelCue;
@@ -50,6 +51,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -108,6 +110,8 @@ public final class CachedGunRendering implements ClientModInitializer {
     private static final Map<String, Slot> MODELS = new HashMap<>();
     private static final Map<String, Slot> LEGACY_MODELS = new HashMap<>();
     private static final Map<ItemStack, Playback> PLAYBACK = new WeakHashMap<>();
+    /** Event-started equipment playbacks by owning actor/hand; retained previous hand stacks keep their entry. */
+    private static final Map<ItemStack, EquipmentPlayback> EQUIPMENT_PLAYBACK = new WeakHashMap<>();
     private static HeldPlayback heldPlayback;
     private static final Map<Integer, EntityPlayback> ENTITY_PLAYBACK = new HashMap<>();
     private static int renderingEntity = -1;
@@ -169,6 +173,7 @@ public final class CachedGunRendering implements ClientModInitializer {
                 ViewmodelArms.clear();
                 GloveAssets.clear();
                 PLAYBACK.clear();
+                EQUIPMENT_PLAYBACK.clear();
                 heldPlayback = null;
                 ENTITY_PLAYBACK.clear();
                 reloadUntil = 0;
@@ -201,6 +206,7 @@ public final class CachedGunRendering implements ClientModInitializer {
                 warmedUp = false; // warm up again on the next join; loaded models stay resident
                 ENTITY_PLAYBACK.clear();
                 PLAYBACK.clear();
+                EQUIPMENT_PLAYBACK.clear();
                 reloadUntil = 0;
                 previousItem = null;
                 previousSlot = -1;
@@ -252,17 +258,38 @@ public final class CachedGunRendering implements ClientModInitializer {
         }
     }
 
-    /** Rebase the cosmetic clip to authoritative progress without accumulating packet drift. */
-    public static void playEquipment(ItemStack stack, String action, float duration, float progress) {
+    /**
+     * Rebase {@code actor}'s cosmetic clip to authoritative progress without accumulating packet drift; the playback
+     * belongs to {@code actor}'s {@code hand} until {@link #cancelEquipment} for that owner.
+     */
+    public static void playEquipment(ItemStack stack, int actor, InteractionHand hand, String action, float duration,
+                                     float progress) {
         if (equipmentId(stack.getItem()) == null) return;
         long started = System.nanoTime() - (long) (Math.max(0, Math.min(1, progress)) * duration * 1_000_000_000L);
-        playAnimation(stack, new Playback(action, started, duration, -1, 0));
+        Playback playback = new Playback(action, started, duration, -1, 0);
+        playAnimation(stack, playback);
+        EQUIPMENT_PLAYBACK.put(stack, new EquipmentPlayback(new EquipmentPlaybackOwner<>(actor, hand, stack.getItem()),
+                playback));
     }
 
-    public static void cancelEquipment(ItemStack stack) {
-        // Vanilla may retain the previous synchronized hand stack until its equip transition finishes.
-        PLAYBACK.keySet().removeIf(previous -> previous.getItem() == stack.getItem());
-        if (heldPlayback != null && heldPlayback.item == stack.getItem()) heldPlayback = null;
+    /** Stops only {@code actor}'s playbacks of {@code item}; {@code hand} null when it is no longer known. */
+    public static void cancelEquipment(int actor, InteractionHand hand, Item item) {
+        // Vanilla may retain the actor's previous synchronized hand stack until its equip transition finishes; the
+        // owner entry still names that stack, so it stops too, while other actors' stacks of the same item keep theirs.
+        var entries = EQUIPMENT_PLAYBACK.entrySet().iterator();
+        while (entries.hasNext()) {
+            var entry = entries.next();
+            EquipmentPlayback owned = entry.getValue();
+            if (!owned.owner.cancelledBy(actor, hand, item)) continue;
+            entries.remove();
+            if (PLAYBACK.get(entry.getKey()) == owned.playback) PLAYBACK.remove(entry.getKey());
+            if (heldPlayback != null && heldPlayback.playback == owned.playback) heldPlayback = null;
+        }
+        var player = Minecraft.getInstance().player;
+        if (player != null && actor == player.getId() && (hand == null || hand == InteractionHand.MAIN_HAND)
+                && heldPlayback != null && heldPlayback.item == item) {
+            heldPlayback = null;
+        }
     }
 
     public static String equipmentId(Item item) {
@@ -718,6 +745,8 @@ public final class CachedGunRendering implements ClientModInitializer {
     private record EntityPlayback(ResourceLocation weapon, Playback playback) { }
 
     private record HeldPlayback(Item item, int slot, Playback playback) { }
+
+    private record EquipmentPlayback(EquipmentPlaybackOwner<InteractionHand, Item> owner, Playback playback) { }
 
     /** Decoded, downscaled RGBA image awaiting upload; owned by whoever holds the {@link Prepared}. */
     private record PreparedTexture(NativeImage image, int sourceWidth, int sourceHeight) { }

@@ -9,6 +9,7 @@ import dev.csmc.item.C4Item;
 import dev.csmc.item.HealthshotItem;
 import dev.csmc.network.EquipmentActionPayload;
 import dev.csmc.network.EquipmentEventPayload;
+import dev.csmc.viewmodel.EquipmentUseGate;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -28,10 +29,12 @@ import net.minecraft.world.phys.EntityHitResult;
 /**
  * Client side of the healthshot, C4 and defuse kit. Presentation only: the server owns every clock, plant, heal and
  * defuse. Held use goes through vanilla {@code Item.use}/release; {@link EquipmentEventPayload} then drives the
- * viewmodel clip ({@link CachedGunRendering#playEquipment}), the clip-marker sounds, the HUD and bomb sounds. While
- * use is held on a planted C4 this client renews the server's defuse lease with a {@code start} heartbeat every
- * {@value #HEARTBEAT_TICKS} ticks and sends {@code cancel} on release, aim loss, slot change, screen or death; a
- * disconnect simply drops the state (the server lease expires).
+ * viewmodel clip ({@link CachedGunRendering#playEquipment}), the clip-marker sounds, the HUD and bomb sounds. A held
+ * inject/plant is released explicitly when a screen opens or the window loses focus, since vanilla's release handling
+ * does not run then. While use is held on a planted C4 in a focused window this client renews the server's defuse
+ * lease with a {@code start} heartbeat every {@value #HEARTBEAT_TICKS} ticks and sends {@code cancel} on release, aim
+ * loss, slot change, screen, focus loss or death; a disconnect simply drops the state (the server lease expires). The
+ * defuse HUD shows only while the bomb's synchronized defuser is this player.
  */
 public final class EquipmentClient {
     private static final int HEARTBEAT_TICKS = 5;
@@ -41,8 +44,6 @@ public final class EquipmentClient {
     private static Item lastItem;
     /** Bomb entity id this client is holding use on, or -1. */
     private static int defuseTarget = -1;
-    /** The server confirmed a defuse on {@link #defuseTarget}. */
-    private static boolean defusing;
     private static int heartbeatIn;
 
     private EquipmentClient() {}
@@ -59,11 +60,13 @@ public final class EquipmentClient {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(EquipmentClient::reset));
     }
 
-    /** The bomb the local player is defusing (server-confirmed), or null. */
+    /** The bomb the local player is holding use on and is its synchronized defuser, or null. */
     public static PlantedC4Entity defusingBomb() {
-        ClientLevel level = Minecraft.getInstance().level;
-        if (!defusing || level == null) return null;
-        return level.getEntity(defuseTarget) instanceof PlantedC4Entity bomb && !bomb.isDefused() ? bomb : null;
+        Minecraft client = Minecraft.getInstance();
+        ClientLevel level = client.level;
+        if (defuseTarget == -1 || level == null || client.player == null) return null;
+        return level.getEntity(defuseTarget) instanceof PlantedC4Entity bomb && !bomb.isDefused()
+                && EquipmentUseGate.ownsDefuse(client.player.getUUID(), bomb.getDefuserId()) ? bomb : null;
     }
 
     /** Simple third-person pose while holding or using a healthshot or C4; null keeps vanilla's. */
@@ -81,7 +84,6 @@ public final class EquipmentClient {
         lastSlot = -1;
         lastItem = null;
         defuseTarget = -1;
-        defusing = false;
         trackedLevel = null;
     }
 
@@ -96,7 +98,6 @@ public final class EquipmentClient {
             CachedEquipmentSounds.clear();
             EquipmentHud.clearUse();
             defuseTarget = -1;
-            defusing = false;
             trackedLevel = client.level;
         }
         CachedEquipmentSounds.tick();
@@ -117,9 +118,20 @@ public final class EquipmentClient {
             lastSlot = slot;
             lastItem = held.getItem();
         }
+        boolean screenOpen = client.screen != null;
+        boolean windowActive = client.isWindowActive();
+        Item using = player.isUsingItem() ? player.getUseItem().getItem() : null;
+        if (EquipmentUseGate.releaseHeldUse(using == EquipmentRegistry.HEALTHSHOT || using == EquipmentRegistry.C4,
+                screenOpen, windowActive) && client.gameMode != null) {
+            // Sends the release so the server cancels the inject/plant instead of completing it unattended; an
+            // unfocused window without a screen still runs vanilla's held-use restart, so the key is released too.
+            client.gameMode.releaseUsingItem(player);
+            client.options.keyUse.setDown(false);
+        }
 
         PlantedC4Entity aimed = null;
-        if (client.screen == null && player.isAlive() && !player.isSpectator() && client.options.keyUse.isDown()
+        if (EquipmentUseGate.canHoldDefuse(screenOpen, windowActive, player.isAlive(), player.isSpectator(),
+                client.options.keyUse.isDown())
                 && client.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof PlantedC4Entity bomb
                 && !bomb.isDefused() && !bomb.isRemoved()) {
             aimed = bomb;
@@ -127,7 +139,6 @@ public final class EquipmentClient {
         if (defuseTarget != -1 && (switched || aimed == null || aimed.getId() != defuseTarget)) {
             ClientPlayNetworking.send(new EquipmentActionPayload("cancel", defuseTarget, sequence++));
             defuseTarget = -1;
-            defusing = false;
         }
         if (aimed != null && defuseTarget == -1) {
             defuseTarget = aimed.getId();
@@ -187,38 +198,24 @@ public final class EquipmentClient {
 
     private static void bombEvent(EquipmentEventPayload payload, int bomb) {
         double x = payload.x(), y = payload.y(), z = payload.z();
-        boolean target = bomb == defuseTarget;
+        // Bomb-wide events never confirm whose defuse it is; defusingBomb() reads the synchronized defuser.
         switch (payload.event()) {
             case "beep" -> {
                 PlantedC4Renderer.beep(bomb);
                 CachedEquipmentSounds.play(bomb, "c4", "beep", x, y, z, CachedEquipmentSounds.BEEP_RANGE);
             }
-            case "disarm_start" -> {
-                CachedEquipmentSounds.play(bomb, "c4", "disarm_start", x, y, z, CachedEquipmentSounds.HANDLING_RANGE);
-                if (target) defusing = true;
-            }
-            case "progress" -> {
-                if (target) defusing = true;
-            }
-            case "cancel" -> {
-                CachedEquipmentSounds.stop(bomb);
-                if (target) defusing = false;
-            }
+            case "disarm_start" ->
+                    CachedEquipmentSounds.play(bomb, "c4", "disarm_start", x, y, z, CachedEquipmentSounds.HANDLING_RANGE);
+            case "cancel" -> CachedEquipmentSounds.stop(bomb);
             case "disarm_finish" -> {
                 CachedEquipmentSounds.stop(bomb);
                 CachedEquipmentSounds.play(bomb, "c4", "disarm_finish", x, y, z, CachedEquipmentSounds.HANDLING_RANGE);
-                if (target) {
-                    defuseTarget = -1;
-                    defusing = false;
-                }
+                if (bomb == defuseTarget) defuseTarget = -1;
             }
             case "explode" -> {
                 CachedEquipmentSounds.stop(bomb);
                 CachedEquipmentSounds.play(bomb, "c4", "explode", x, y, z, CachedEquipmentSounds.EXPLODE_RANGE);
-                if (target) {
-                    defuseTarget = -1;
-                    defusing = false;
-                }
+                if (bomb == defuseTarget) defuseTarget = -1;
             }
             default -> { }
         }
@@ -227,20 +224,25 @@ public final class EquipmentClient {
     /** Rebases the actor's held clip to the server's progress (local and remote players alike). */
     private static void animate(Entity entity, String id, float seconds, float progress) {
         if (!(entity instanceof Player player)) return;
-        ItemStack stack = equipment(player, id);
-        if (stack != null) CachedGunRendering.playEquipment(stack, "use", seconds, progress);
+        InteractionHand hand = hand(player, id);
+        if (hand != null) {
+            CachedGunRendering.playEquipment(player.getItemInHand(hand), player.getId(), hand, "use", seconds, progress);
+        }
     }
 
+    /** Stops only this actor's clip; a consumed or replaced hand stack no longer names the hand, so null cancels both. */
     private static void stopAnimation(Entity entity, String id) {
         if (!(entity instanceof Player player)) return;
-        ItemStack stack = equipment(player, id);
-        if (stack != null) CachedGunRendering.cancelEquipment(stack);
+        Item item = "healthshot".equals(id) ? EquipmentRegistry.HEALTHSHOT : EquipmentRegistry.C4;
+        CachedGunRendering.cancelEquipment(player.getId(), hand(player, id), item);
     }
 
-    private static ItemStack equipment(Player player, String id) {
+    private static InteractionHand hand(Player player, String id) {
+        if (player.isUsingItem() && id.equals(CachedGunRendering.equipmentId(player.getUseItem().getItem()))) {
+            return player.getUsedItemHand();
+        }
         for (InteractionHand hand : InteractionHand.values()) {
-            ItemStack stack = player.getItemInHand(hand);
-            if (id.equals(CachedGunRendering.equipmentId(stack.getItem()))) return stack;
+            if (id.equals(CachedGunRendering.equipmentId(player.getItemInHand(hand).getItem()))) return hand;
         }
         return null;
     }

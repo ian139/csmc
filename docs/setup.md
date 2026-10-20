@@ -455,9 +455,11 @@ After a cancel, fresh equipment use or defuse can start on the following server 
 ### Equipment: client
 
 - Healthshot and C4 use a dedicated equipment viewmodel route, with exported CS2 arms, gloves and draw/idle/use clips. C4 also supports **F** inspect. Its authored 4-second plant clip is scaled to the server's 3-second planting action.
-- The healthshot HUD shows remaining charges instead of firearm ammo. Injecting, planting and defusing show server-confirmed progress; releasing use or switching items cancels the held action.
+- While a healthshot is held, the bottom-right HUD box (ammo-HUD style) shows how many healthshots you carry; the ammo HUD stays hidden for all equipment, so no ammo is shown. Injecting, planting and defusing show a centred progress bar with server-confirmed progress; releasing use or switching items cancels the held action.
+- Holding use on a planted C4 sends a defuse heartbeat every 5 ticks; releasing use, looking away, switching slots, opening a screen or dying sends a cancel. On disconnect the server's 10-tick lease simply expires. The client never decides defuse success.
 - The planted bomb renders its cached world model in the planted pose, with an approximated blinking indicator and countdown. These indicators are Minecraft presentation, not a recreation of Valve's animated screen shader.
-- Cached equipment sounds play positionally. Preparation/planting sounds stop when the action is cancelled; bomb beeps and disarm/explosion events follow the server.
+- Cached equipment sounds play positionally. Draw, inject and plant sounds follow the clip's authored sound markers (healthshot prepare at 0.13 s and thud at 0.67 s; C4 initiate and keypresses scaled from the 4-second clip to the 3-second plant) and stop when the action is cancelled or the item is switched. Inject success, the plant, bomb beeps, disarm start/finish and the explosion follow server events; a cancelled defuse stops the disarm sound. A missing cache file stays silent.
+- Third person: a held C4 uses a two-handed hold pose, and injecting or planting uses a two-handed charge pose.
 - The defuse kit is passive equipment with a world model and equip sound; there is no invented first-person kit animation.
 
 ### Not implemented

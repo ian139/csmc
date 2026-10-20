@@ -205,7 +205,7 @@ public final class Ballistics {
         } else if (!grounded) {
             total += in.jump();
         } else {
-            total += in.move() * movementScale(state.horizontalSpeed, weapon.activeMaxSpeed(scoped));
+            total += in.move() * movementScale(state.horizontalSpeed * dev.csmc.movement.CsMovement.inaccuracySpeedScale(player), weapon.activeMaxSpeed(scoped));
         }
         return total;
     }

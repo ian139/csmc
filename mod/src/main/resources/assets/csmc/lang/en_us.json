@@ -1,4 +1,7 @@
 {
+  "key.csmc.walk": "Walk (CS movement)",
+  "gamerule.csmcMovement": "CS movement mode",
+  "gamerule.csmcMovement.description": "off: vanilla movement; competitive, bhop, surf: CS:GO-style movement presets",
   "item.csmc.glock": "Glock",
   "item.csmc.ak47": "AK-47",
   "item.csmc.hkp2000": "P2000",
@@ -173,5 +176,20 @@
   "item.csmc.specialist_gloves": "Specialist Gloves",
   "item.csmc.studded_hydra_gloves": "Hydra Gloves",
   "item.csmc.studded_brokenfang_gloves": "Broken Fang Gloves",
-  "itemGroup.csmc.gloves": "CSMC Gloves"
+  "itemGroup.csmc.gloves": "CSMC Gloves",
+  "commands.csmc.surf.import.busy": "Another surf map import is still running",
+  "commands.csmc.surf.import.failed": "Surf map %s rejected: %s",
+  "commands.csmc.surf.import.started": "Importing surf map %s from %s at origin %s...",
+  "commands.csmc.surf.import.done": "Imported surf map %s: %s brushes (%s invisible), %s solid blocks, %s surf ramp cells (%s cells unchanged), %s teleport zones, %s spawns, %s brushes skipped, %s ms",
+  "commands.csmc.surf.import.skipped": "  skipped %s: %s",
+  "commands.csmc.surf.import.approximations": "  approximations: %s thin brushes dropped, %s ramp cells trimmed to 4 planes, %s overlapping ramp cells resolved, %s slivers skipped, %s hidden Hammer groups skipped",
+  "commands.csmc.surf.spawn.requires_player": "Only a player can be moved to a surf map spawn",
+  "commands.csmc.surf.spawn.none": "No imported spawn for surf map %s",
+  "commands.csmc.surf.spawn.done": "Moved to surf map %s spawn (%s)",
+  "commands.csmc.surf.forget.unknown": "No imported surf map named %s in this dimension",
+  "commands.csmc.surf.forget.done": "Forgot teleport zones and spawns of surf map %s (blocks are kept)",
+  "block.csmc.surf_ramp": "Surf Ramp",
+  "commands.csmc.surf.built": "Built %s surf ramp cells and %s filler blocks",
+  "commands.csmc.surf.too_large": "Too many blocks in the specified area (maximum %2$s, specified %1$s)",
+  "commands.csmc.surf.unloaded": "The surf selection touches unloaded chunks; load the whole area (move closer or forceload it) and try again"
 }

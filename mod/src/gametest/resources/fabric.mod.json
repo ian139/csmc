@@ -7,6 +7,8 @@
   "entrypoints": {
     "main": ["dev.csmc.ballistics.ScopeGameTests"],
     "fabric-gametest": [
+      "dev.csmc.ballistics.MovementInaccuracyGameTests",
+      "dev.csmc.movement.MovementGameTests",
       "dev.csmc.ballistics.BallisticsGameTests",
       "dev.csmc.ballistics.ArmorGameTests",
       "dev.csmc.data.SurfaceTableGameTests",
@@ -21,7 +23,9 @@
       "dev.csmc.grenade.GrenadeGameTests",
       "dev.csmc.melee.KnifeGameTests",
       "dev.csmc.gloves.GloveGameTests",
-      "dev.csmc.equipment.EquipmentGameTests"
+      "dev.csmc.equipment.EquipmentGameTests",
+      "dev.csmc.surf.SurfRampGameTests",
+      "dev.csmc.surf.importer.SurfImportGameTests"
     ]
   },
   "depends": {

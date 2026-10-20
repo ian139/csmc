@@ -4,6 +4,8 @@
 
 Powered by Source 2 Viewer (Source2Viewer-CLI / ValveResourceFormat). Sources: [command line](https://s2v.app/ValveResourceFormat/guides/command-line.html), [exporting models](https://s2v.app/ValveResourceFormat/guides/exporting-models.html), [exporting sounds](https://s2v.app/ValveResourceFormat/guides/exporting-sounds.html).
 
+Gameplay: [CS:GO movement and bunny hopping](movement.md), [surf ramps](surf.md), and [permitted surf-map imports](surf-import.md).
+
 ## Rules
 
 - **Personal use only.** Exported models, textures, sounds, and copies of `weapons.vdata` or `surfaceproperties_game.txt` are Valve content. The [Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) limits use to personal, non-commercial purposes.

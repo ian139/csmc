@@ -73,8 +73,17 @@ public final class WeaponBalance {
         return valid;
     }
 
-    /** One strict JSON value followed by end of document, or null with a problem recorded. */
+    /**
+     * One strict JSON value followed by end of document, or null with a problem recorded. Gson 2.10.1 has no
+     * {@code Strictness.STRICT}; its non-lenient mode still accepts invalid string escapes (such as {@code \'})
+     * and raw control characters in strings, so string literals are checked against RFC 8259 first.
+     */
     static JsonElement parseStrict(String text, List<String> problems) {
+        String stringProblem = invalidString(text);
+        if (stringProblem != null) {
+            problems.add("malformed JSON: " + stringProblem);
+            return null;
+        }
         try (JsonReader reader = new JsonReader(new StringReader(text))) {
             reader.setLenient(false);
             JsonElement element = GSON.getAdapter(JsonElement.class).read(reader);
@@ -87,6 +96,34 @@ public final class WeaponBalance {
             problems.add("malformed JSON: " + e.getMessage());
             return null;
         }
+    }
+
+    /** First RFC 8259 string-literal violation (bad escape or unescaped control character), or null. */
+    static String invalidString(String text) {
+        boolean inString = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (!inString) {
+                inString = c == '"';
+                continue;
+            }
+            if (c == '"') {
+                inString = false;
+            } else if (c < 0x20) {
+                return "unescaped control character U+" + String.format("%04X", (int) c) + " in a string at offset " + i;
+            } else if (c == '\\') {
+                char next = i + 1 < text.length() ? text.charAt(i + 1) : 0;
+                if ("\"\\/bfnrt".indexOf(next) >= 0 && next != 0) {
+                    i++;
+                } else if (next == 'u' && i + 5 < text.length()
+                        && text.substring(i + 2, i + 6).chars().allMatch(h -> Character.digit(h, 16) >= 0)) {
+                    i += 5;
+                } else {
+                    return "invalid escape in a string at offset " + i;
+                }
+            }
+        }
+        return null;
     }
 
     /** Overlays a validated override onto a complete weapon definition (nested objects merge member-wise). */

@@ -58,6 +58,38 @@ public class WeaponBalanceTest {
         assertRejected("", "malformed JSON");
     }
 
+    /** Gson 2.10.1 non-lenient mode accepts these; strict JSON does not. */
+    @Test
+    public void invalidStringSyntaxRejectsTheWholeFile() {
+        assertRejected("{\"damage\": 99, \"_reason\": \"author\\'s note\"}", "invalid escape");
+        assertRejected("{\"damage\": 99, \"_reason\": \"\\x41\"}", "invalid escape");
+        assertRejected("{\"damage\": 99, \"_reason\": \"\\u12G4\"}", "invalid escape");
+        assertRejected("{\"damage\": 99, \"_reason\": \"\\u12\"}", "invalid escape");
+        assertRejected("{\"damage\": 99, \"_reason\": \"tab\there\"}", "control character");
+        assertRejected("{\"damage\": 99, \"_reason\": \"line\nbreak\"}", "control character");
+    }
+
+    @Test
+    public void validEscapesAreAccepted() {
+        List<String> errors = new ArrayList<>();
+        Map<ResourceLocation, JsonObject> valid = parse(
+                "{\"_reason\": \"q\\\" b\\\\ s\\/ \\b\\f\\n\\r\\t \\u00e9 \\uD83D\\uDE00\", \"damage\": 41}", errors);
+        assertEquals(List.of(), errors);
+        assertEquals(41, valid.get(id("ak47")).get("damage").getAsInt());
+    }
+
+    @Test
+    public void anInvalidEscapeLeavesOtherFilesApplied() {
+        Map<ResourceLocation, String> files = new LinkedHashMap<>();
+        files.put(id("ak47"), "{\"damage\": 99, \"_reason\": \"author\\'s note\"}");
+        files.put(id("glock"), "{\"damage\": 2}");
+        List<String> errors = new ArrayList<>();
+        Map<ResourceLocation, JsonObject> valid = WeaponBalance.parse(files, errors);
+        assertEquals(List.of(id("glock")), List.copyOf(valid.keySet()));
+        assertEquals(1, errors.size());
+        assertTrue(errors.get(0), errors.get(0).startsWith("csmc:ak47: "));
+    }
+
     @Test
     public void disallowedFieldsAndValuesRejectTheWholeFile() {
         assertRejected("{\"damage\": 50, \"ammo_type\": \"rifle\"}", "ammo_type");

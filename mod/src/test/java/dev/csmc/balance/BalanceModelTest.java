@@ -71,6 +71,21 @@ public class BalanceModelTest {
         assertEquals(List.of(0L, 2L, 4L), ticks(w, 0));
     }
 
+    /**
+     * Magazine 1, 1-tick cycle, 0.25 s (5-tick) reload from tick 1 to 6. Hip fire resumes at tick 6; scoped fire
+     * (medium band) needs a fresh zoom, accepted only from tick 7 because the reload clears the scope and rejects
+     * zoom requests until it finishes in tick 6's firing pass.
+     */
+    @Test
+    public void scopedFireWaitsForRezoomAfterReload() {
+        WeaponData w = weapon("\"damage\": 35, \"magazine_size\": 1, \"cycle_time_s\": 0.05, \"reload_time_s\": 0.25, "
+                + "\"zoom\": {\"levels\": [40], \"unzoom_after_shot\": true}");
+        assertEquals(List.of(0L, 6L, 12L), ticks(w, 0));
+        List<Shot> scoped = new ArrayList<>();
+        BalanceModel.evaluate(w, Target.PLAYER, Zone.BODY, Band.MEDIUM, 0, scoped);
+        assertEquals(List.of(0L, 7L, 14L), scoped.stream().map(Shot::tick).toList());
+    }
+
     /** cycle 2 ticks: the spray resets after more than ceil(2) + 4 = 6 quiet ticks. */
     @Test
     public void sprayIndexResetsAfterQuietTicks() {

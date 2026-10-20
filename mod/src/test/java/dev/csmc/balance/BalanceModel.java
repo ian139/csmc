@@ -173,7 +173,10 @@ public final class BalanceModel {
             if (shot > 1) {
                 long ready = Math.max(lastShot + Math.max(1, tapDelayTicks), (long) Math.ceil(nextShot - 1.0e-6));
                 if (magazine == 0) {
-                    ready = Math.max(ready, reloadDone);
+                    // Reloading clears the scope and any pending bolt rezoom, and zoom requests are rejected until
+                    // the reload finishes in the tick's firing pass; the zoom request is accepted on the next tick
+                    // (zoom transition time is client presentation only), so scoped fire resumes one tick later.
+                    ready = Math.max(ready, scoped ? reloadDone + 1 : reloadDone);
                     magazine = weapon.magazineSize();
                 }
                 tick = ready;

@@ -89,7 +89,9 @@ recovery time. Weapons with a scope use it at medium and long range and hip-fire
 Firing is simulated tick by tick as the server does it (`GunSystem.tick`, `ShooterState`,
 `Ballistics.fire`): at least one tick between shots and fractional cycle deadlines; the spray index restarts after
 more than `ceil(cycle × 20) + 4` quiet ticks; the fire penalty decays every tick, also during reloads; a reload
-starts the tick after the magazine empties, lasts `max(1, ceil(reload × 20))` ticks and overlaps the cooldown. The
+starts the tick after the magazine empties, lasts `max(1, ceil(reload × 20))` ticks and overlaps the cooldown.
+Reloading clears the scope and any pending bolt rezoom and zoom is rejected while reloading, so scoped fire
+resumes one tick after the reload finishes (the zoom transition time is client presentation only). The
 shooter may wait 0–30 ticks between shots, whichever kills soonest (spray close, tap far); recoil is assumed
 compensated. TTK is the expected first-passage time over random hits (first shot at 0 s); shots are expected
 shots. `BalanceModelTest` pins these rules with hand-computed fixtures. Bands: close 4, medium 16, long 48 blocks.
@@ -269,8 +271,8 @@ Cells read `shots/TTK s`; band cells are close · medium · long.
 | m4a1_silencer | medium | 4.0/0.30 | 4.0/0.30 | 4.0/0.30 | 7.0/0.60 | 16.9/1.59 | 86.6/13.71 | 0.25 |
 | aug | medium | 4.0/0.30 | 4.0/0.30 | 4.0/0.30 | 7.0/0.60 | 16.9/1.59 | 86.6/13.71 | 0.25 |
 | sg556 | medium | 4.0/0.30 | 4.0/0.30 | 4.0/0.30 | 7.0/0.60 | 16.9/1.59 | 86.6/13.71 | 0.25 |
-| ssg08 | long | 1.0/0.00 | 1.0/0.00 | 1.0/0.00 | 2.0/1.20 | 5.0/4.80 | 25.0/31.50 | 0.13 |
-| awp | long | 1.0/0.00 | 1.0/0.00 | 1.0/0.00 | 2.0/1.20 | 5.0/4.80 | 23.0/29.10 | 0.13 |
+| ssg08 | long | 1.0/0.00 | 1.0/0.00 | 1.0/0.00 | 2.0/1.20 | 5.0/4.80 | 25.0/31.60 | 0.13 |
+| awp | long | 1.0/0.00 | 1.0/0.00 | 1.0/0.00 | 2.0/1.20 | 5.0/4.80 | 23.0/29.20 | 0.13 |
 | m14 | long | 1.0/0.00 | 1.0/0.00 | 1.0/0.00 | 2.0/1.20 | 5.0/4.80 | 23.0/29.10 | 0.06 |
 | scar20 | long | 2.0/0.25 | 2.0/0.25 | 2.0/0.25 | 3.1/0.51 | 7.3/1.58 | 37.8/11.81 | 0.25 |
 | g3sg1 | long | 2.0/0.25 | 2.0/0.25 | 2.0/0.25 | 3.1/0.51 | 7.3/1.58 | 37.8/11.81 | 0.25 |
@@ -434,13 +436,13 @@ Cells read `shots/TTK s`; band cells are close · medium · long.
 | ak47 | medium | 3.0/0.20 | 3.0/0.20 | 3.0/0.20 | 6.0/0.50 | 15.4/1.44 | 73.8/11.98 | 0.19 |
 | m4a1 | medium | 4.0/0.30 | 4.0/0.30 | 4.0/0.30 | 7.0/0.55 | 16.0/1.35 | 77.2/13.07 | 0.25 |
 | m4a1_silencer | medium | 3.0/0.20 | 3.0/0.20 | 3.0/0.20 | 6.1/0.51 | 16.0/1.54 | 78.9/17.98 | 0.19 |
-| aug | medium | 4.0/0.30 | 4.0/0.30 | 4.0/0.30 | 8.0/0.70 | 19.0/1.80 | 91.0/16.35 | 0.25 |
-| sg556 | medium | 4.0/0.35 | 4.0/0.35 | 4.0/0.35 | 7.0/0.70 | 17.0/1.80 | 85.0/14.15 | 0.25 |
-| ssg08 | long | 1.0/0.00 | 1.0/0.00 | 1.0/0.00 | 2.0/1.25 | 5.0/5.00 | 25.0/32.60 | 0.13 |
-| awp | long | 1.0/0.00 | 1.0/0.00 | 1.0/0.00 | 2.0/1.50 | 5.0/5.85 | 23.0/41.35 | 0.13 |
-| m14 | long | 1.0/0.00 | 1.0/0.00 | 1.0/0.00 | 2.0/1.85 | 5.0/7.40 | 24.0/45.37 | 0.06 |
-| scar20 | long | 2.2/0.36 | 2.2/0.36 | 2.2/0.36 | 3.6/0.78 | 7.0/2.41 | 33.1/15.00 | 0.27 |
-| g3sg1 | long | 2.2/0.36 | 2.2/0.36 | 2.2/0.36 | 3.6/0.78 | 7.0/2.41 | 33.1/15.00 | 0.27 |
+| aug | medium | 4.0/0.30 | 4.0/0.30 | 4.0/0.30 | 8.0/0.70 | 19.0/1.80 | 91.0/16.50 | 0.25 |
+| sg556 | medium | 4.0/0.35 | 4.0/0.35 | 4.0/0.35 | 7.0/0.70 | 17.0/1.80 | 85.0/14.25 | 0.25 |
+| ssg08 | long | 1.0/0.00 | 1.0/0.00 | 1.0/0.00 | 2.0/1.25 | 5.0/5.00 | 25.0/32.70 | 0.13 |
+| awp | long | 1.0/0.00 | 1.0/0.00 | 1.0/0.00 | 2.0/1.50 | 5.0/5.85 | 23.0/41.55 | 0.13 |
+| m14 | long | 1.0/0.00 | 1.0/0.00 | 1.0/0.00 | 2.0/1.85 | 5.0/7.40 | 24.0/45.57 | 0.06 |
+| scar20 | long | 2.2/0.36 | 2.2/0.36 | 2.2/0.36 | 3.6/0.78 | 7.0/2.41 | 33.1/15.05 | 0.27 |
+| g3sg1 | long | 2.2/0.36 | 2.2/0.36 | 2.2/0.36 | 3.6/0.78 | 7.0/2.41 | 33.1/15.05 | 0.27 |
 | nova | close | 1.0/0.00 | 1.0/0.00 | 1.0/0.00 | 1.0/0.00 | 3.0/1.80 | 12.0/11.90 | 0.13 |
 | xm1014 | close | 1.0/0.00 | 1.0/0.00 | 1.0/0.00 | 2.0/0.35 | 5.0/1.40 | 22.0/15.45 | 0.13 |
 | mag7 | close | 1.0/0.00 | 1.0/0.00 | 1.0/0.00 | 1.0/0.00 | 3.0/1.70 | 12.0/15.75 | 0.13 |

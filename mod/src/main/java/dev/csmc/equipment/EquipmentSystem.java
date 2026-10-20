@@ -111,7 +111,8 @@ public final class EquipmentSystem {
         if (!eligible(player) || bomb.level() != player.level() || bomb.isRemoved() || bomb.isDefused()
                 || !bomb.canDefuse(player)) { return false; }
         Session existing = SESSIONS.get(player.getUUID());
-        if (existing != null && existing.bomb == bomb) {
+        // A retained session after another player's takeover is a fresh attempt, not a lease renewal.
+        if (existing != null && existing.bomb == bomb && player.getUUID().equals(bomb.getDefuserId())) {
             existing.heartbeat = player.serverLevel().getGameTime();
             if (bomb.startDefuse(player)) { return true; }
             cancel(player);

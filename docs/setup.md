@@ -450,7 +450,7 @@ After a cancel, fresh equipment use or defuse can start on the following server 
 - Releasing use or any other interruption resets defuse progress to zero; the next attempt starts over.
 - A completed defuse removes the planted C4 without an explosion.
 - The defuse kit is not consumed, so one kit can defuse any number of bombs.
-- Continuing to hold use on an active defuse does not restart its timer; the restart gap applies only after cancellation.
+- Continuing to hold use on an active defuse does not restart its timer; the restart gap applies only after cancellation. Only the current defuser can renew an active hold. A player displaced by another defuser must start a fresh attempt and observes the same restart gap.
 
 ### Not implemented
 

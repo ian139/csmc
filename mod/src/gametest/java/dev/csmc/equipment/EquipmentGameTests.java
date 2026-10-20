@@ -1096,6 +1096,116 @@ public final class EquipmentGameTests implements FabricGameTest {
         });
     }
 
+    /**
+     * Two players holding sessions on the same bomb cannot trade it back and forth within one tick to flood
+     * observers. The fixture proves one valid takeover (owner looks away, the other aims and sends a fresh start)
+     * that leaves the displaced player holding a same-bomb session while re-aimed. Then, many times per tick, each
+     * player in turn aims while the other looks away and sends a fresh start. Whoever ends up owning the bomb, at
+     * most a few defuse transition events go out per tick, every change of defuser restarts from zero, explicit
+     * cancels release the bomb at once, and on the next tick a legitimate start is accepted and keeps its clock.
+     */
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE, timeoutTicks = 100)
+    public void alternatingDefuseTakeoversBoundTransitions(GameTestHelper helper) {
+        floor(helper);
+        Observer observer = observer(helper, "eq_alt_obs", new Vec3(1.5, 1.0, 1.5));
+        ServerPlayer owner = player(helper, "eq_alt_own", GameType.SURVIVAL, new Vec3(0.5, 1.0, 0.5));
+        PlantedC4Entity bomb = plant(helper, owner);
+        ServerPlayer a = defuser(helper, "eq_alt_a", new Vec3(3.5, 1.0, 2.0), bomb);
+        ServerPlayer b = defuser(helper, "eq_alt_b", new Vec3(3.5, 1.0, 5.0), bomb);
+        int[] sequences = {0, 0};
+
+        // Fixture: one real takeover, leaving the displaced player with a retained same-bomb session.
+        EquipmentSystem.handle(a, action("start", bomb.getId(), ++sequences[0]));
+        helper.assertValueEqual(bomb.getDefuserId(), a.getUUID(), "fixture: first player defuses");
+        look(a, 0.0F, -90.0F);
+        helper.assertTrue(!bomb.canDefuse(a), "fixture: looking up loses the aim");
+        EquipmentSystem.handle(b, action("start", bomb.getId(), ++sequences[1]));
+        helper.assertValueEqual(bomb.getDefuserId(), b.getUUID(), "fixture: second player takes over");
+        helper.assertValueEqual(bomb.getDefuseTicks(), 0, "fixture: takeover starts from zero");
+        helper.assertTrue(EquipmentSystem.isDefusing(b, bomb), "fixture: new owner has a session");
+        helper.assertTrue(EquipmentSystem.isDefusing(a, bomb), "fixture: displaced player retains a same-bomb session");
+        aim(a, bomb);
+        helper.assertTrue(bomb.canDefuse(a), "fixture: displaced player aims again");
+        helper.assertValueEqual(bomb.getDefuserId(), b.getUUID(), "fixture: re-aiming alone does not take the bomb");
+        observer.drain();
+
+        int spamTicks = 10;
+        int cycles = 8;
+        int restart = spamTicks + 1;
+        int resume = restart + 1;
+        int end = resume + 2 * EquipmentSystem.DEFUSE_LEASE_TICKS + HEARTBEAT_TICKS;
+        int[] tick = {0};
+        int[] quiet = {0};
+        long[] restartedAt = {0L};
+        helper.onEachTick(() -> {
+            int t = ++tick[0];
+            if (t > end) {
+                return;
+            }
+            int transitions = transitions(observer.drain(), bomb.getId(), "disarm_start", "cancel");
+            helper.assertTrue(transitions <= 6, "tick " + t + ": defuse transitions from both players " + transitions);
+            if (t > resume) {
+                quiet[0] += transitions;
+            }
+            if (t <= spamTicks) {
+                for (int i = 0; i < cycles; i++) {
+                    for (int turn = 0; turn < 2; turn++) {
+                        ServerPlayer taker = turn == 0 ? a : b;
+                        ServerPlayer other = turn == 0 ? b : a;
+                        UUID before = bomb.getDefuserId();
+                        aim(taker, bomb);
+                        look(other, 0.0F, -90.0F);
+                        EquipmentSystem.handle(taker, action("start", bomb.getId(), ++sequences[turn]));
+                        UUID after = bomb.getDefuserId();
+                        helper.assertTrue(!bomb.isRemoved() && !bomb.isDefused(), "tick " + t + ": bomb still live");
+                        if (after != null && !after.equals(before)) {
+                            helper.assertValueEqual(bomb.getDefuseTicks(), 0, "tick " + t + ": a new defuser starts from zero");
+                        }
+                    }
+                }
+                aim(a, bomb);
+                aim(b, bomb);
+            } else if (t == restart) {
+                EquipmentSystem.handle(a, action("cancel", bomb.getId(), ++sequences[0]));
+                EquipmentSystem.handle(b, action("cancel", bomb.getId(), ++sequences[1]));
+                helper.assertTrue(bomb.getDefuserId() == null && bomb.getDefuseTicks() == 0,
+                        "explicit cancels release the bomb at once");
+                helper.assertTrue(!EquipmentSystem.isDefusing(a, bomb) && !EquipmentSystem.isDefusing(b, bomb),
+                        "explicit cancels end both sessions");
+            } else if (t == resume) {
+                EquipmentSystem.handle(a, action("start", bomb.getId(), ++sequences[0]));
+                helper.assertValueEqual(bomb.getDefuserId(), a.getUUID(), "next-tick defuse start is accepted");
+                helper.assertValueEqual(bomb.getDefuseTicks(), 0, "next-tick defuse starts from zero");
+                helper.assertTrue(EquipmentSystem.isDefusing(a, bomb), "defuse session active");
+                EquipmentSystem.handle(b, action("start", bomb.getId(), ++sequences[1]));
+                helper.assertValueEqual(bomb.getDefuserId(), a.getUUID(), "second start refused while the first is active");
+                helper.assertTrue(!EquipmentSystem.isDefusing(b, bomb), "refused player has no session");
+                restartedAt[0] = helper.getLevel().getGameTime();
+            } else if (t < end) {
+                if ((t - resume) % HEARTBEAT_TICKS == 0) {
+                    EquipmentSystem.handle(a, action("start", bomb.getId(), ++sequences[0])); // lease renewal
+                }
+            } else {
+                try {
+                    helper.assertTrue(quiet[0] <= 1, "no backlog: defuse transitions after the restart " + quiet[0]);
+                    helper.assertValueEqual(bomb.getDefuserId(), a.getUUID(), "legitimate defuser keeps the bomb");
+                    helper.assertTrue(EquipmentSystem.isDefusing(a, bomb), "renewed lease keeps the session");
+                    long elapsed = helper.getLevel().getGameTime() - restartedAt[0];
+                    int ticks = bomb.getDefuseTicks();
+                    helper.assertTrue(ticks >= elapsed - MARGIN && ticks <= elapsed + 1,
+                            "renewals never restart the defuse clock: " + ticks + " over " + elapsed);
+                    helper.succeed();
+                } finally {
+                    bombs(helper).forEach(Entity::discard);
+                    remove(observer.player());
+                    remove(a);
+                    remove(b);
+                    remove(owner);
+                }
+            }
+        });
+    }
+
     // ---------------------------------------------------------------- Helpers
 
     /** The client's defuse lease: a fresh-sequence "start" for the bomb every {@link #HEARTBEAT_TICKS} while active. */

@@ -102,15 +102,21 @@ class CacheGuardTest(unittest.TestCase):
 
 class PublishTest(unittest.TestCase):
     def test_publishes_without_fchmod(self):
-        from unittest import mock
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(cs2_skins.os, 'fchmod', create=True) as _:
-            del cs2_skins.os.fchmod
-            target = Path(tmp) / 'shine.json'
-            cs2_skins.save(target, {'a': 1})
-            self.assertEqual(json.loads(target.read_text()), {'a': 1})
-            self.assertEqual([p.name for p in Path(tmp).iterdir()], ['shine.json'])
+        import os
+        saved = getattr(os, 'fchmod', None)
+        if saved is not None:
+            del os.fchmod
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                target = Path(tmp) / 'shine.json'
+                cs2_skins.save(target, {'a': 1})
+                self.assertEqual(json.loads(target.read_text()), {'a': 1})
+                self.assertEqual([p.name for p in Path(tmp).iterdir()], ['shine.json'])
+        finally:
+            if saved is not None:
+                os.fchmod = saved
 
-    @unittest.skipUnless(hasattr(__import__('os'), 'fchmod'), 'POSIX permissions only')
+    @unittest.skipUnless(__import__('os').name == 'posix', 'POSIX permissions only')
     def test_posix_output_is_world_readable(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / 'shine.json'

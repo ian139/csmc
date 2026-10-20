@@ -4,6 +4,7 @@ import dev.csmc.movement.geometry.BrushPlane;
 import dev.csmc.movement.geometry.ConvexBrush;
 import dev.csmc.movement.physics.ConvexBrushWorld;
 import dev.csmc.movement.physics.CsTrace;
+import dev.csmc.movement.physics.CsMovementParams;
 import dev.csmc.movement.physics.CsUnits;
 import java.util.List;
 import java.util.function.UnaryOperator;
@@ -31,6 +32,17 @@ public final class MovementResolve {
     private static final double OVERLAP_TOLERANCE = 1.0E-7;
 
     private MovementResolve() {}
+
+    /**
+     * Collision-collection radius in blocks for one Minecraft tick: current speed, plus twice the held max speed
+     * (accelerating from rest and sliding), jump impulse and gravity over the tick, plus step and duck shifts (units)
+     * and a 0.25-block margin. Bounded because the held speed is limited to {@code WeaponData.MAX_ALLOWED_SPEED}.
+     */
+    public static double collisionReach(double speed, double maxSpeed, CsMovementParams params, double stepHeight,
+            double duckShift) {
+        return CsUnits.toBlocks((speed + 2.0 * maxSpeed + params.jumpImpulse() + params.gravity())
+                / CsUnits.TICKS_PER_SECOND + stepHeight + duckShift) + 0.25;
+    }
 
     /** True when {@code box} (block coordinates) overlaps a solid of {@code world}. */
     public static boolean overlaps(ConvexBrushWorld world, AABB box, CsTrace trace) {

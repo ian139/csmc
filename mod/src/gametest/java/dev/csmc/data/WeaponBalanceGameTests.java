@@ -94,14 +94,14 @@ public final class WeaponBalanceGameTests implements FabricGameTest {
         ResourceLocation id = CsmcMod.id("ak47");
         Path vdata = Path.of("build", "absent-speed-fixture.vdata");
         WeaponLayers.Build baseline = WeaponLayers.build(CsmcMod.FIREARM_IDS, Map.of(), Map.of(), vdata);
-        for (double speed : new double[] {20_000, 1_000_000}) {
+        for (double speed : new double[] {1_500, 2_000}) {
             WeaponLayers.Build build = WeaponLayers.build(CsmcMod.FIREARM_IDS, Map.of(),
                     Map.of(id, "{\"max_speed\":" + speed + "}"), vdata);
             helper.assertValueEqual(build.weapons().get(id).maxSpeed(), speed, "valid speed override");
             helper.assertTrue(build.balanceErrors().isEmpty(), "valid boundary has no errors");
         }
-        for (String override : List.of("{\"max_speed\":1000000.0001}",
-                "{\"scoped\":{\"max_speed\":1000000.0001}}")) {
+        for (String override : List.of("{\"max_speed\":2000.0001}",
+                "{\"scoped\":{\"max_speed\":2000.0001}}")) {
             WeaponLayers.Build build = WeaponLayers.build(CsmcMod.FIREARM_IDS, Map.of(), Map.of(id, override), vdata);
             helper.assertTrue(build.balanceErrors().size() == 1, "over-bound override is rejected whole");
             helper.assertValueEqual(build.weapons().get(id), baseline.weapons().get(id),

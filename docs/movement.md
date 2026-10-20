@@ -52,9 +52,10 @@ effects scale it. Movement inaccuracy (Ballistics) rescales the measured speed b
 `(4.317/20) / unitsPerSecondToBlocksPerTick(250)` ≈ 0.6907 while CS movement is on for the shooter, so running at
 250 u/s costs the same inaccuracy as vanilla walking did; with `off` the factor is exactly 1.
 
-Weapon `max_speed` and the protocol's held-speed value share the finite, positive, at-most-1,000,000 units/s
+Weapon `max_speed` and the protocol's held-speed value share the finite, positive, at-most-2,000 units/s
 domain. Invalid balance overrides are rejected before installation. Mode-off updates always disable CS movement,
-regardless of their unused held-speed value.
+regardless of their unused held-speed value. The bound also caps the per-tick collision-collection radius
+(`MovementResolve.collisionReach`: about 17 blocks for a stationary player at 2,000 units/s with shipped presets).
 
 ## How it fits Minecraft (and LAN/server validation)
 

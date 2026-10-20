@@ -29,7 +29,7 @@ matching weapon, or a result that fails weapon validation is logged (`Ignoring w
 ignored as a whole; the weapon keeps its pre-override definition and the reload still succeeds. Only deviations are
 stored: the bundled files never restate CS2 numbers, which keep coming from the user's own export.
 
-Both unscoped and scoped `max_speed` must be finite, positive and at most 1,000,000 units/s, matching the
+Both unscoped and scoped `max_speed` must be finite, positive and at most 2,000 units/s, matching the
 movement-state protocol's held-speed bound. An over-limit override is rejected as a whole through the same
 invalid-override path.
 

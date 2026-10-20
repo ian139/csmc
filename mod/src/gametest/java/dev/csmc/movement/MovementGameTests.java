@@ -266,14 +266,14 @@ public final class MovementGameTests implements FabricGameTest {
     public void heldSpeedDomainAndModeOffRoundTrip(GameTestHelper helper) {
         RegistryAccess access = helper.getLevel().registryAccess();
         try {
-            for (double speed : new double[] {20_000, 1_000_000}) {
+            for (double speed : new double[] {1_500, 2_000}) {
                 MovementStatePayload decoded = roundTrip(access, new MovementStatePayload(CsMovementParams.SURF, speed));
                 helper.assertTrue(CsMovement.acceptClientState(decoded), "valid override speed applies: " + speed);
                 helper.assertTrue(CsMovement.clientHeldMaxSpeed() == speed, "speed round-trips");
             }
-            helper.assertTrue(new MovementStatePayload(CsMovementParams.SURF, Math.nextUp(1_000_000.0))
+            helper.assertTrue(new MovementStatePayload(CsMovementParams.SURF, Math.nextUp(2_000.0))
                     .validationError() != null, "over-bound speed rejected");
-            for (double speed : new double[] {20_000, Double.NaN, Double.POSITIVE_INFINITY, -1}) {
+            for (double speed : new double[] {20_000, 1.0E9, Double.NaN, Double.POSITIVE_INFINITY, -1}) {
                 helper.assertTrue(CsMovement.acceptClientState(roundTrip(access, new MovementStatePayload(null, speed))),
                         "mode off always applies regardless of unused speed: " + speed);
                 helper.assertTrue(CsMovement.clientParams() == null, "mode is off");

@@ -87,8 +87,11 @@ public record WeaponData(
     public static final int DEFAULT_PELLETS = 1;
     /** CS unarmed run speed, units per second. */
     public static final double DEFAULT_MAX_SPEED = 250.0;
-    /** Highest accepted weapon/held movement speed in units/s; shared with the movement-state protocol. */
-    public static final double MAX_ALLOWED_SPEED = 1_000_000.0;
+    /**
+     * Highest accepted weapon/held movement speed in units/s (8× the unarmed 250); shared with the movement-state
+     * protocol. It also bounds the per-tick collision-collection radius of CS movement.
+     */
+    public static final double MAX_ALLOWED_SPEED = 2_000.0;
     public static final double DEFAULT_SPREAD_BASE = 0.0;
     public static final boolean DEFAULT_AUTOMATIC = false;
 

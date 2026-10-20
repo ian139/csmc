@@ -166,8 +166,8 @@ public final class LocalMovement {
         double duckShift = CsUnits.toUnits(player.getDimensions(Pose.STANDING).height()
                 - player.getDimensions(Pose.CROUCHING).height());
         double maxSpeed = maxSpeed(player);
-        double reach = CsUnits.toBlocks((state.velocity.length() + 2.0 * maxSpeed + params.jumpImpulse()
-                + params.gravity()) * TICK_SECONDS + stepHeight + duckShift) + 0.25;
+        double reach = MovementResolve.collisionReach(state.velocity.length(), maxSpeed, params, stepHeight,
+                duckShift);
         ConvexBrushWorld collision = world.collect(player.level(), player, box.inflate(reach), true);
         double depenetration = 0.0;
         if (resync && world.analyticSolids() > 0) {

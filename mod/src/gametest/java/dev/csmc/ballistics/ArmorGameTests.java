@@ -227,6 +227,9 @@ public final class ArmorGameTests implements FabricGameTest {
                     victim.getInventory().clearContent();
                     victim.setHealth(6);
                 }
+                // Keep death-drop assertions inside this fresh test structure, not the shared world spawn.
+                Vec3 bulletAt = helper.absoluteVec(new Vec3(6, 1, 6));
+                bulletVictim.moveTo(bulletAt.x, bulletAt.y, bulletAt.z, 0, 0);
                 ItemStack bulletVest = new ItemStack(KevlarArmor.VEST);
                 bulletVest.setDamageValue(639);
                 bulletVictim.setItemSlot(EquipmentSlot.CHEST, bulletVest);
@@ -264,6 +267,51 @@ public final class ArmorGameTests implements FabricGameTest {
             }
             helper.succeed();
         });
+    }
+
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE)
+    public void totemSavingBulletStillBreaksFinalDurabilityVest(GameTestHelper helper) {
+        Husk target = target(helper);
+        target.setHealth(1);
+        target.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+        ItemStack vest = new ItemStack(KevlarArmor.VEST);
+        vest.setDamageValue(639);
+        target.setItemSlot(EquipmentSlot.CHEST, vest);
+        var impact = Ballistics.hitEntity(helper.getLevel(), null, Ballistics.bulletSource(helper.getLevel(), null),
+                weapon(1.55), target, 40, 0, target.position().add(0, target.getBbHeight() * .65, 0));
+        helper.assertTrue(impact.hurt() && target.isAlive() && target.getHealth() == 1, "totem saves bullet victim");
+        helper.assertTrue(target.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty()
+                && target.getAbsorptionAmount() == 8, "bullet consumes totem and grants absorption");
+        helper.assertTrue(vest.isEmpty(), "totem-saving bullet breaks captured vest");
+        helper.succeed();
+    }
+
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE)
+    public void totemSavingKnifeStillBreaksFinalDurabilityVest(GameTestHelper helper) {
+        ServerPlayer attacker = helper.makeMockServerPlayerInLevel();
+        try {
+            attacker.setGameMode(GameType.SURVIVAL);
+            attacker.getInventory().setItem(attacker.getInventory().selected, new ItemStack(CsmcMod.KNIVES.get("knife")));
+            Vec3 at = helper.absoluteVec(new Vec3(2, 1, 2));
+            attacker.moveTo(at.x, at.y, at.z, 0, 0);
+            Husk target = target(helper);
+            target.moveTo(at.x, at.y, at.z + 1.5, 180, 0);
+            target.setYHeadRot(180);
+            target.setHealth(1);
+            target.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+            ItemStack vest = new ItemStack(KevlarArmor.VEST);
+            vest.setDamageValue(639);
+            target.setItemSlot(EquipmentSlot.CHEST, vest);
+            MeleeSystem.reset(attacker);
+            var slash = MeleeSystem.handle(attacker, KnifeActionPayload.SLASH);
+            helper.assertTrue(slash.hurt() && target.isAlive() && target.getHealth() == 1, "totem saves knife victim");
+            helper.assertTrue(target.getItemBySlot(EquipmentSlot.OFFHAND).isEmpty()
+                    && target.getAbsorptionAmount() == 8, "knife consumes totem and grants absorption");
+            helper.assertTrue(vest.isEmpty(), "totem-saving knife breaks captured vest");
+        } finally {
+            remove(attacker);
+        }
+        helper.succeed();
     }
 
     @GameTest(template = FabricGameTest.EMPTY_STRUCTURE)

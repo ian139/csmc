@@ -280,12 +280,12 @@ public final class MeleeSystem {
         double damage = absorbed.healthDamage();
         ItemStack armor = target.getItemBySlot(EquipmentSlot.CHEST);
         float health = (float) (damage * Ballistics.CS_TO_MC_HEALTH);
-        float previousHealth = target.getHealth();
-        float previousAbsorption = target.getAbsorptionAmount();
-        boolean hurt = target.hurt(source(level, attacker), health);
+        DamageSource damageSource = source(level, attacker);
+        boolean hurt = target.hurt(damageSource, health);
         if (hurt) {
             if (absorbed.armorWear() > 0 && armor.isDamageableItem()
-                    && (target.getHealth() < previousHealth || target.getAbsorptionAmount() < previousAbsorption)) {
+                    && target.getLastDamageSource() == damageSource) {
+                // Damage-source recording survives totem restoration; health/absorption deltas do not.
                 // The absorbing stack can already have transferred to a death drop.
                 armor.hurtAndBreak(absorbed.armorWear(), target, EquipmentSlot.CHEST);
             }

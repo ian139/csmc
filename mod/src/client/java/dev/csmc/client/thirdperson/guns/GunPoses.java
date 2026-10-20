@@ -62,7 +62,7 @@ public final class GunPoses {
             }
             return;
         }
-        ViewmodelCue cue = CachedGunRendering.thirdPersonCue(entity, gun.weaponId());
+        TimedGunCue cue = CachedGunRendering.thirdPersonCue(entity, gun.weaponId());
         Observed old = OBSERVED.get(entity);
         if (old == null) {
             old = new Observed();
@@ -78,7 +78,7 @@ public final class GunPoses {
         WeaponData timing = TIMINGS.get(id);
         double cycle = timing == null ? grip.cycle : timing.activeCycleTimeS(ActionTimeline.scopeLevel(entity) > 0);
         double deploy = timing == null ? 1 : timing.deployTimeS();
-        update(entity, cue, ActionTimeline.now(), cycle, deploy);
+        update(entity, cue, cue == null ? ActionTimeline.now() : cue.started() * 1.0E-9, cycle, deploy);
     }
 
     /** A removed reload/inspect cue means NONE immediately, not a timer running on after cancellation. */

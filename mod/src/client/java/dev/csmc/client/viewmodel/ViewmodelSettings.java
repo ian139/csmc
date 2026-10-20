@@ -50,6 +50,8 @@ public final class ViewmodelSettings {
     public float offsetY = OFFSET_DEFAULT;
     /** Blocks along the view axis; negative values move the weapon forward. */
     public float offsetZ = OFFSET_DEFAULT;
+    /** CS-style specular shine on skinned and default weapons and knives; absent in older config files. */
+    public boolean shine = true;
 
     private ViewmodelSettings() {}
 
@@ -59,6 +61,7 @@ public final class ViewmodelSettings {
 
     public static void load() {
         INSTANCE.reset();
+        INSTANCE.shine = true;
         Path file = configPath();
         if (!Files.isRegularFile(file)) return;
         try (Reader reader = Files.newBufferedReader(file)) {
@@ -69,6 +72,7 @@ public final class ViewmodelSettings {
             INSTANCE.offsetX = loaded.offsetX;
             INSTANCE.offsetY = loaded.offsetY;
             INSTANCE.offsetZ = loaded.offsetZ;
+            INSTANCE.shine = loaded.shine;
         } catch (IOException | RuntimeException e) {
             CsmcMod.LOGGER.warn("Cannot read {}; using default viewmodel settings", file, e);
         }

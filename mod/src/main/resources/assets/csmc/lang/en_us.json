@@ -139,6 +139,7 @@
   "csmc.viewmodel.y.tooltip": "Vertical offset in blocks. Negative moves down; positive moves up.",
   "csmc.viewmodel.z.tooltip": "Depth offset in blocks. Negative moves forward; positive moves back.",
   "csmc.viewmodel.reset": "Reset",
+  "csmc.viewmodel.shine": "Skin shine",
   "csmc.viewmodel.done": "Done",
   "csmc.viewmodel.options_button": "Gun Viewmodel...",
   "item.csmc.knife": "Knife (CT)",

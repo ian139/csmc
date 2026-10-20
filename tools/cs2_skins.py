@@ -194,6 +194,67 @@ def material_params(doc):
     return params, bounds
 
 
+SHINE_SCHEMA = 1
+GRENADES = {'hegrenade', 'flashbang', 'smokegrenade', 'molotov', 'incgrenade', 'decoy'}
+# Paint styles CS2 lays over bare metal (anodized candy coats: Fade, Doppler, Marble Fade, ...).
+METALLIC_STYLES = {4, 5, 6}
+# Unskinned finishes: CS2's default weapon materials are worn painted metal; knives are polished steel.
+DEFAULT_SHINE = {'gun': {'roughness': 0.55, 'metalness': 0.45, 'pearlescence': 0.0},
+                 'knife': {'roughness': 0.3, 'metalness': 0.9, 'pearlescence': 0.0}}
+
+
+def _clamp(value, low=0.0, high=1.0):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return low
+    return low if value != value else min(high, max(low, value))
+
+
+def shine_params(params, effective_style):
+    """Scalar specular inputs of one paint kit: the CS2 paint shader's roughness, metalness and pearlescence.
+
+    `g_vPaintMetalness` holds one metalness per paint colour slot; the strongest slot wins. Anodized styles are
+    clear coats over bare metal, so they are at least 0.8 metallic. `g_flPearlescentScale` is the paint shader's
+    view-angle hue shift (Doppler/Fade use about 1-6); it is normalised to 0..1 by dividing by 6.
+    """
+    metal = params.get('g_vPaintMetalness')
+    metalness = max((_clamp(v) for v in metal), default=0.0) if isinstance(metal, list) else _clamp(metal)
+    if effective_style in METALLIC_STYLES:
+        metalness = max(metalness, 0.8)
+    roughness = _clamp(params.get('g_flPaintRoughness', 0.6), 0.04, 1.0)
+    pearl = _clamp(abs(_clamp(params.get('g_flPearlescentScale', 0.0), -100, 100)) / 6.0)
+    return {'shine_schema': SHINE_SCHEMA, 'roughness': round(roughness, 4), 'metalness': round(metalness, 4),
+            'pearlescence': round(pearl, 4), 'style': effective_style}
+
+
+def refresh_shine(cache):
+    """Adds shine.json beside every published params.json and a `_default/shine.json` per weapon.
+
+    Only new shine.json files are written; params.json, inputs and every other cache record stay untouched.
+    """
+    root = Path(cache) / 'skins'
+    manifest = Path(cache) / 'manifest.json'
+    kinds = {}
+    if manifest.is_file():
+        kinds = {k: v.get('kind') for k, v in json.loads(manifest.read_text()).get('weapons', {}).items()}
+    pairs = defaults = 0
+    for params_path in sorted(root.glob('*/*/params.json')):
+        record = json.loads(params_path.read_text())
+        if record.get('kind') == 'glove':
+            continue
+        effective = record.get('effective_style') or int(record.get('params', {}).get('F_PAINT_STYLE', 0)) + 1
+        save(params_path.with_name('shine.json'), shine_params(record.get('params', {}), effective))
+        pairs += 1
+    for weapon, kind in sorted(kinds.items()):
+        if kind not in (None, 'gun', 'knife') or weapon in GRENADES or weapon.startswith('_'):
+            continue
+        values = DEFAULT_SHINE['knife' if kind == 'knife' else 'gun']
+        save(root / weapon / '_default' / 'shine.json', {'shine_schema': SHINE_SCHEMA, **values, 'style': 0})
+        defaults += 1
+    return {'pairs': pairs, 'defaults': defaults}
+
+
 def export_skins(vpk_path, cli, cache, selected='all'):
     vpk = Vpk(vpk_path)
     root = cache / 'skins'
@@ -383,6 +444,7 @@ def export_skins(vpk_path, cli, cache, selected='all'):
                       'inputs': inputs, 'available': ready, 'missing_inputs': sorted(required - inputs.keys()),
                       'approximation': 'Base-color only; shader/seed RNG/3D projection/wear equations approximated. Patina and case-hardening use tinted pattern fallback.'}
             save(directory / 'params.json', record)
+            save(directory / 'shine.json', shine_params(params, effective))
     # Preserve ready associations for pairs outside a focused rerun, checking their published params.
     for kit in kits:
         for weapon in set(kit['weapons']) - selection:
@@ -401,6 +463,7 @@ def export_skins(vpk_path, cli, cache, selected='all'):
         previous = json.loads(index_path.read_text()).get('kits', [])
         merge_index(report, {kit['paint_kit']: kit for kit in previous if kit.get('kind') == 'glove'})
     save(index_path, report)
+    print(json.dumps({'shine': refresh_shine(cache)}))
     if selected == 'all':
         for old in textures.glob('*.png'):
             if not old.name.startswith('raw_'): old.unlink()
@@ -410,3 +473,11 @@ def export_skins(vpk_path, cli, cache, selected='all'):
     print(json.dumps({'pairs': sum(coverage.values()), 'coverage': report['coverage_pairs'],
                       'missing_chunks': sorted(missing), 'filelist': str(filelist), 'errors': report['errors']}, indent=2))
     return 1 if missing or errors else 0
+
+
+if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser(description='Refresh shine.json files in an existing skin cache.')
+    parser.add_argument('--shine', action='store_true', required=True, help='write shine.json files only')
+    parser.add_argument('--cache', default=os.environ.get('CSMC_CACHE', str(Path.home() / '.csmc' / 'cache')))
+    print(json.dumps(refresh_shine(parser.parse_args().cache)))

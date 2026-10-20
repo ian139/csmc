@@ -91,11 +91,16 @@ def standing_sign(x, y, z, rotation, lines, wood=SIGN_WOOD):
             f'{{front_text:{{messages:[{msgs}],color:"white",has_glowing_text:1b}},is_waxed:1b}}')
 
 
+def centre(v):
+    """Block coordinate -> centre of that block (appending '.5' to a negative integer would be wrong)."""
+    return v + 0.5
+
+
 def label(x, y, z, title, subtitle, color, scale):
     """Billboarded text display; entities cannot be picked up or broken in adventure mode."""
     parts = [{'text': title, 'color': color, 'bold': True}]
     if subtitle:
-        parts.append({'text': '\n' + subtitle, 'color': 'gray'})
+        parts.append({'text': '\n' + subtitle, 'color': 'gray', 'bold': False})
     return (f'summon minecraft:text_display {x} {y} {z} {{Tags:["{DECO}"],billboard:"center",'
             f'text:{snbt(json.dumps(parts, separators=(",", ":")))},'
             'transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],'
@@ -106,7 +111,7 @@ def build(floor, pve_floor, ws_floor):
     # ---- geometry shared by build and tick ---------------------------------------------------
     hub = (CX - RADIUS, floor - 6, CZ - RADIUS, CX + RADIUS, floor + 20, CZ + RADIUS)
     spawn_block = (CX, floor + 1, CZ + 14)
-    hub_spawn = f'{spawn_block[0]}.5 {spawn_block[1]} {spawn_block[2]}.5 180 0'
+    hub_spawn = f'{centre(spawn_block[0])} {spawn_block[1]} {centre(spawn_block[2])} 180 0'
     hub_spawnpoint = f'{spawn_block[0]} {spawn_block[1]} {spawn_block[2]} 180'
 
     pve_arena = (A_LO, pve_floor - 2, A_LO, A_HI, pve_floor + 15, A_HI)
@@ -144,6 +149,7 @@ def build(floor, pve_floor, ws_floor):
         'gamerule spawnRadius 0',
         'gamerule csmcC4Breaking false',
         'gamerule csmcBlockBreaking false',
+        'scoreboard objectives setdisplay sidebar',
         f'setworldspawn {spawn_block[0]} {spawn_block[1]} {spawn_block[2]} 180',
         f'forceload add {hub[0]} {hub[2]} {hub[3]} {hub[5]}',
     ]
@@ -195,15 +201,15 @@ def build(floor, pve_floor, ws_floor):
               fill(x, floor + 3, z, x, floor + 3, z, 'spruce_planks'),
               fill(x, floor + 1, z, x, floor + 2, z, 'stripped_oak_log[axis=y]'),
               fill(x + 1, floor + 1, z + 1, x + 1, floor + 2, z + 1, 'stripped_oak_log[axis=y]')]
-    b.append(label(f'{CX}.5', floor + 8, f'{CZ}.5', 'CSMC HUB', 'Step on a glowing plate', 'gold', 3))
+    b.append(label(centre(CX), floor + 8, centre(CZ), 'CSMC HUB', 'Step on a glowing plate', 'gold', 5))
 
     gates = (
-        (pve_plate, 'orange', 'PvE ARENA', 'gold', 'Mob waves, 60 s', 'Kills earn cases',
+        (pve_plate, 'orange', 'sea_lantern', 'PvE ARENA', 'gold', 'Mob waves, 60 s', 'Kills earn cases',
          ('PvE ARENA', 'vs. mob waves', 'Step on the', 'glowing plate')),
-        (ws_plate, 'light_blue', '1v1 WORKSHOP', 'aqua', 'am_grass2 duel + shop', 'Win to earn nuggets',
+        (ws_plate, 'light_blue', 'sea_lantern', '1v1 WORKSHOP', 'aqua', 'am_grass2 duel + shop', 'Win to earn nuggets',
          ('1v1 WORKSHOP', 'Duel and trade', 'Step on the', 'glowing plate')),
     )
-    for (px, py, pz), color, title, title_color, tip1, tip2, sign_lines in gates:
+    for (px, py, pz), color, backing, title, title_color, tip1, tip2, sign_lines in gates:
         sx = px
         body = {'orange': 'orange_concrete', 'light_blue': 'light_blue_concrete'}[color]
         glass = f'{color}_stained_glass'
@@ -220,14 +226,14 @@ def build(floor, pve_floor, ws_floor):
             fill(sx - 3, floor + 7, gz0, sx + 3, floor + 7, gz1, body),
             fill(sx - 3, floor + 8, gz0, sx + 3, floor + 8, gz1, 'black_concrete'),
             fill(sx - 2, floor + 1, gz1, sx + 2, floor + 6, gz1, glass),
-            fill(sx - 2, floor + 1, gz0, sx + 2, floor + 6, gz0, 'sea_lantern'),
+            fill(sx - 2, floor + 1, gz0, sx + 2, floor + 6, gz0, backing),
             wall_sign(sx, floor + 7, gz1 + 1, 'south',
                       [(sign_lines[0], {'bold': True}), (sign_lines[1], {}), (sign_lines[2], {}), (sign_lines[3], {})]),
             wall_sign(sx - 3, floor + 3, gz1 + 1, 'south',
                       [(title, {'bold': True}), (tip1, {}), (tip2, {}), ('', {})]),
             wall_sign(sx + 3, floor + 3, gz1 + 1, 'south',
                       [(title, {'bold': True}), ('Step on the', {}), ('glowing plate', {}), ('to teleport', {})]),
-            label(f'{sx}.5', floor + 11, f'{gz1}.0', title, tip1, title_color, 3),
+            label(centre(sx), floor + 11, gz1 + 1.5, title, tip1, title_color, 4),
         ]
     f['build'] = b
     f['build'] += [f'function {NS}:build_returns', f'function {NS}:fix_villagers']
@@ -236,17 +242,19 @@ def build(floor, pve_floor, ws_floor):
     rx, ry, rz = pve_return
     wx, wy, wz = ws_return
     f['build_returns'] = [
-        fill(rx - 1, ry - 1, rz - 1, rx + 1, ry - 1, rz + 1, 'lime_concrete'),
+        # PvE lobby: the rainbow floor needs a white pad; the sign stands beside the plate, not in front of it.
+        fill(rx - 1, ry - 1, rz - 1, rx + 1, ry - 1, rz + 1, 'white_concrete'),
         f'setblock {rx} {ry - 1} {rz} minecraft:sea_lantern',
         f'setblock {rx} {ry} {rz} minecraft:stone_pressure_plate',
-        standing_sign(rx + 2, ry, rz, 12, [('BACK TO HUB', {'bold': True}), ('Step on the', {}), ('glowing plate', {}), ('', {})]),
+        standing_sign(rx + 2, ry, rz + 2, 12, [('BACK TO HUB', {'bold': True}), ('Step on the', {}), ('glowing plate', {}), ('', {})]),
+        # Workshop lobby: white quartz floor, so a lime pad.
         fill(wx - 1, wy - 1, wz - 1, wx + 1, wy - 1, wz + 1, 'lime_concrete'),
         f'setblock {wx} {wy - 1} {wz} minecraft:sea_lantern',
         f'setblock {wx} {wy} {wz} minecraft:stone_pressure_plate',
-        standing_sign(wx, wy, wz - 2, 8, [('BACK TO HUB', {'bold': True}), ('Step on the', {}), ('glowing plate', {}), ('', {})]),
+        standing_sign(wx + 2, wy, wz - 2, 8, [('BACK TO HUB', {'bold': True}), ('Step on the', {}), ('glowing plate', {}), ('', {})]),
         # Labels belong to the hub pack, so rebuilding the hub never duplicates them.
-        label(f'{rx}.5', ry + 2.5, f'{rz}.5', 'BACK TO HUB', None, 'green', 2),
-        label(f'{wx}.5', wy + 2.5, f'{wz}.5', 'BACK TO HUB', None, 'green', 2),
+        label(centre(rx), ry + 2.5, centre(rz), 'BACK TO HUB', None, 'green', 2),
+        label(centre(wx), wy + 2.5, centre(wz), 'BACK TO HUB', None, 'green', 2),
     ]
 
     # ---- villagers: every shop/visitor villager is permanent, silent, inert and unkillable ----

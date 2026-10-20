@@ -1,9 +1,8 @@
-package dev.csmc.client.thirdperson.blend;
+package dev.csmc.thirdperson.blend;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
-import dev.csmc.client.thirdperson.PlayerPose;
 import org.junit.Test;
 
 /**
@@ -20,8 +19,8 @@ public class PoseSmootherTest {
         return (1.0 + OMEGA * dt) * Math.exp(-OMEGA * dt);
     }
 
-    private static PlayerPose vanilla(float rightX, float leftX) {
-        PlayerPose p = new PlayerPose();
+    private static PoseFrame vanilla(float rightX, float leftX) {
+        PoseFrame p = new PoseFrame();
         p.rightArmX = rightX;
         p.leftArmX = leftX;
         p.rightArmY = 0.1F;
@@ -31,8 +30,8 @@ public class PoseSmootherTest {
         return p;
     }
 
-    private static PlayerPose aim(float rightX, float leftX, float weight) {
-        PlayerPose p = new PlayerPose();
+    private static PoseFrame aim(float rightX, float leftX, float weight) {
+        PoseFrame p = new PoseFrame();
         p.rightArmX = rightX;
         p.leftArmX = leftX;
         p.rightArmY = -0.3F;
@@ -46,8 +45,8 @@ public class PoseSmootherTest {
         return p;
     }
 
-    private static PlayerPose copy(PlayerPose p) {
-        PlayerPose c = new PlayerPose();
+    private static PoseFrame copy(PoseFrame p) {
+        PoseFrame c = new PoseFrame();
         c.rightArmX = p.rightArmX;
         c.rightArmY = p.rightArmY;
         c.rightArmZ = p.rightArmZ;
@@ -61,7 +60,7 @@ public class PoseSmootherTest {
         return c;
     }
 
-    private static void assertPoseEquals(PlayerPose expected, PlayerPose actual, float eps) {
+    private static void assertPoseEquals(PoseFrame expected, PoseFrame actual, float eps) {
         assertEquals("rightArmX", expected.rightArmX, actual.rightArmX, eps);
         assertEquals("rightArmY", expected.rightArmY, actual.rightArmY, eps);
         assertEquals("rightArmZ", expected.rightArmZ, actual.rightArmZ, eps);
@@ -77,8 +76,8 @@ public class PoseSmootherTest {
     @Test
     public void firstSightSeedsFromVanillaWithZeroWeightSoThereIsNoSnap() {
         PoseSmoother s = new PoseSmoother();
-        PlayerPose v = vanilla(0.4F, -0.4F);
-        PlayerPose out = aim(9F, 9F, 1F); // garbage that must be overwritten
+        PoseFrame v = vanilla(0.4F, -0.4F);
+        PoseFrame out = aim(9F, 9F, 1F); // garbage that must be overwritten
         s.smooth(7, 100.0, aim(-1.4F, -1.2F, 1F), v, out);
 
         assertEquals(0F, out.rightArmWeight, 0F);
@@ -97,9 +96,9 @@ public class PoseSmootherTest {
     @Test
     public void firstAdvanceFollowsExactCriticallyDampedSpringFromRest() {
         PoseSmoother s = new PoseSmoother();
-        PlayerPose v = vanilla(0.2F, 0.2F);
-        PlayerPose target = aim(-1.0F, -0.6F, 1F);
-        PlayerPose out = new PlayerPose();
+        PoseFrame v = vanilla(0.2F, 0.2F);
+        PoseFrame target = aim(-1.0F, -0.6F, 1F);
+        PoseFrame out = new PoseFrame();
         s.smooth(1, 0.0, target, v, out);
         s.smooth(1, 0.05, target, v, out);
 
@@ -116,10 +115,10 @@ public class PoseSmootherTest {
     @Test
     public void integrationIsStepSizeInvariant() {
         PoseSmoother s = new PoseSmoother();
-        PlayerPose v = vanilla(0.3F, -0.2F);
-        PlayerPose target = aim(-1.3F, -0.9F, 1F);
-        PlayerPose coarse = new PlayerPose();
-        PlayerPose fine = new PlayerPose();
+        PoseFrame v = vanilla(0.3F, -0.2F);
+        PoseFrame target = aim(-1.3F, -0.9F, 1F);
+        PoseFrame coarse = new PoseFrame();
+        PoseFrame fine = new PoseFrame();
 
         s.smooth(1, 0.0, target, v, coarse);
         s.smooth(1, 0.08, target, v, coarse);
@@ -135,9 +134,9 @@ public class PoseSmootherTest {
     @Test
     public void fixedTargetApproachIsMonotonicAndNeverOvershoots() {
         PoseSmoother s = new PoseSmoother();
-        PlayerPose v = vanilla(0.5F, 0.5F);
-        PlayerPose target = aim(-1.5F, -1.5F, 1F);
-        PlayerPose out = new PlayerPose();
+        PoseFrame v = vanilla(0.5F, 0.5F);
+        PoseFrame target = aim(-1.5F, -1.5F, 1F);
+        PoseFrame out = new PoseFrame();
         double t = 0.0;
         s.smooth(3, t, target, v, out);
         float prevX = out.rightArmX;
@@ -160,9 +159,9 @@ public class PoseSmootherTest {
     @Test
     public void convergesToTargetWithinOneSecond() {
         PoseSmoother s = new PoseSmoother();
-        PlayerPose v = vanilla(0.6F, -0.6F);
-        PlayerPose target = aim(-1.4F, -1.1F, 1F);
-        PlayerPose out = new PlayerPose();
+        PoseFrame v = vanilla(0.6F, -0.6F);
+        PoseFrame target = aim(-1.4F, -1.1F, 1F);
+        PoseFrame out = new PoseFrame();
         for (int i = 0; i <= 60; i++) {
             s.smooth(4, i * FRAME, target, v, out);
         }
@@ -172,9 +171,9 @@ public class PoseSmootherTest {
     @Test
     public void retargetMidFlightClampsAtNewTargetInsteadOfOvershooting() {
         PoseSmoother s = new PoseSmoother();
-        PlayerPose v = vanilla(0F, 0F);
-        PlayerPose full = aim(-1F, -1F, 1F);
-        PlayerPose out = new PlayerPose();
+        PoseFrame v = vanilla(0F, 0F);
+        PoseFrame full = aim(-1F, -1F, 1F);
+        PoseFrame out = new PoseFrame();
         s.smooth(5, 0.0, full, v, out);
         s.smooth(5, 0.05, full, v, out); // weight ~0.264, still accelerating upward with large velocity
         float reached = out.rightArmWeight;
@@ -182,7 +181,7 @@ public class PoseSmootherTest {
 
         // New goal just above the current value: an unclamped spring carrying that velocity would sail past it.
         float goal = reached + 0.02F;
-        PlayerPose near = aim(-1F, -1F, goal);
+        PoseFrame near = aim(-1F, -1F, goal);
         double t = 0.05;
         float prev = reached;
         for (int i = 0; i < 60; i++) {
@@ -198,10 +197,10 @@ public class PoseSmootherTest {
     @Test
     public void switchingArmTargetsMovesContinuouslyThenSettles() {
         PoseSmoother s = new PoseSmoother();
-        PlayerPose v = vanilla(0F, 0F);
-        PlayerPose a = aim(-1.0F, -1.0F, 1F);
-        PlayerPose b = aim(0.5F, 0.2F, 1F);
-        PlayerPose out = new PlayerPose();
+        PoseFrame v = vanilla(0F, 0F);
+        PoseFrame a = aim(-1.0F, -1.0F, 1F);
+        PoseFrame b = aim(0.5F, 0.2F, 1F);
+        PoseFrame out = new PoseFrame();
         double t = 0.0;
         for (int i = 0; i <= 60; i++, t += FRAME) {
             s.smooth(6, t, a, v, out);
@@ -226,16 +225,16 @@ public class PoseSmootherTest {
     @Test
     public void providerDisappearanceDecaysWeightWhileHoldingLastArmTarget() {
         PoseSmoother s = new PoseSmoother();
-        PlayerPose v = vanilla(0.3F, 0.3F);
-        PlayerPose held = aim(-1.4F, -1.0F, 1F);
-        PlayerPose out = new PlayerPose();
+        PoseFrame v = vanilla(0.3F, 0.3F);
+        PoseFrame held = aim(-1.4F, -1.0F, 1F);
+        PoseFrame out = new PoseFrame();
         double t = 0.0;
         for (int i = 0; i <= 60; i++, t += FRAME) {
             s.smooth(8, t, held, v, out);
         }
         assertEquals(1F, out.rightArmWeight, 1e-3F);
 
-        PlayerPose gone = new PlayerPose();
+        PoseFrame gone = new PoseFrame();
         gone.clear();
         float prevW = out.rightArmWeight;
         for (int i = 0; i < 60; i++, t += FRAME) {
@@ -257,13 +256,13 @@ public class PoseSmootherTest {
     public void entitiesAreSmoothedIndependently() {
         PoseSmoother solo = new PoseSmoother();
         PoseSmoother shared = new PoseSmoother();
-        PlayerPose v = vanilla(0.2F, -0.2F);
-        PlayerPose a = aim(-1.2F, -0.8F, 1F);
-        PlayerPose other = aim(0.9F, 0.9F, 0.5F);
-        PlayerPose otherVanilla = vanilla(-0.7F, 0.7F);
-        PlayerPose soloOut = new PlayerPose();
-        PlayerPose sharedOut = new PlayerPose();
-        PlayerPose otherOut = new PlayerPose();
+        PoseFrame v = vanilla(0.2F, -0.2F);
+        PoseFrame a = aim(-1.2F, -0.8F, 1F);
+        PoseFrame other = aim(0.9F, 0.9F, 0.5F);
+        PoseFrame otherVanilla = vanilla(-0.7F, 0.7F);
+        PoseFrame soloOut = new PoseFrame();
+        PoseFrame sharedOut = new PoseFrame();
+        PoseFrame otherOut = new PoseFrame();
 
         for (int i = 0; i < 20; i++) {
             double t = i * 0.02;
@@ -286,10 +285,10 @@ public class PoseSmootherTest {
     @Test
     public void forgetResetsOnlyThatEntity() {
         PoseSmoother s = new PoseSmoother();
-        PlayerPose v = vanilla(0.25F, -0.25F);
-        PlayerPose a = aim(-1.2F, -1.2F, 1F);
-        PlayerPose out1 = new PlayerPose();
-        PlayerPose out2 = new PlayerPose();
+        PoseFrame v = vanilla(0.25F, -0.25F);
+        PoseFrame a = aim(-1.2F, -1.2F, 1F);
+        PoseFrame out1 = new PoseFrame();
+        PoseFrame out2 = new PoseFrame();
         for (int i = 0; i <= 30; i++) {
             s.smooth(1, i * FRAME, a, v, out1);
             s.smooth(2, i * FRAME, a, v, out2);
@@ -303,7 +302,7 @@ public class PoseSmootherTest {
         assertEquals(0F, out1.rightArmWeight, 0F);
         assertEquals(0.25F, out1.rightArmX, EPS);
 
-        PlayerPose before2 = copy(out2);
+        PoseFrame before2 = copy(out2);
         s.smooth(2, t, a, v, out2);
         assertTrue("entity 2 state was reset by forget(1)", out2.rightArmWeight >= before2.rightArmWeight - 1e-6F);
         assertTrue(out2.rightArmWeight > 0.5F);
@@ -315,9 +314,9 @@ public class PoseSmootherTest {
     @Test
     public void clearPurgesAllEntities() {
         PoseSmoother s = new PoseSmoother();
-        PlayerPose v = vanilla(-0.1F, 0.1F);
-        PlayerPose a = aim(-1.2F, -1.2F, 1F);
-        PlayerPose out = new PlayerPose();
+        PoseFrame v = vanilla(-0.1F, 0.1F);
+        PoseFrame a = aim(-1.2F, -1.2F, 1F);
+        PoseFrame out = new PoseFrame();
         for (int id = 1; id <= 3; id++) {
             for (int i = 0; i <= 30; i++) {
                 s.smooth(id, i * FRAME, a, v, out);
@@ -336,12 +335,12 @@ public class PoseSmootherTest {
     @Test
     public void equalTimestampDoesNotAdvance() {
         PoseSmoother s = new PoseSmoother();
-        PlayerPose v = vanilla(0.2F, 0.2F);
-        PlayerPose a = aim(-1.0F, -1.0F, 1F);
-        PlayerPose out = new PlayerPose();
+        PoseFrame v = vanilla(0.2F, 0.2F);
+        PoseFrame a = aim(-1.0F, -1.0F, 1F);
+        PoseFrame out = new PoseFrame();
         s.smooth(1, 2.0, a, v, out);
         s.smooth(1, 2.03, a, v, out);
-        PlayerPose first = copy(out);
+        PoseFrame first = copy(out);
         s.smooth(1, 2.03, a, v, out);
         s.smooth(1, 2.03, a, v, out);
         assertPoseEquals(first, out, 0F);
@@ -350,14 +349,14 @@ public class PoseSmootherTest {
     @Test
     public void backwardsTimeRebasesWithoutAdvancing() {
         PoseSmoother s = new PoseSmoother();
-        PlayerPose v = vanilla(0.2F, 0.2F);
-        PlayerPose a = aim(-1.0F, -1.0F, 1F);
-        PlayerPose ref = new PlayerPose();
-        PlayerPose out = new PlayerPose();
+        PoseFrame v = vanilla(0.2F, 0.2F);
+        PoseFrame a = aim(-1.0F, -1.0F, 1F);
+        PoseFrame ref = new PoseFrame();
+        PoseFrame out = new PoseFrame();
 
         s.smooth(1, 10.0, a, v, ref);
         s.smooth(1, 10.04, a, v, ref);
-        PlayerPose afterOne = copy(ref);
+        PoseFrame afterOne = copy(ref);
         s.smooth(1, 10.08, a, v, ref);
 
         s.smooth(2, 10.0, a, v, out);
@@ -371,10 +370,10 @@ public class PoseSmootherTest {
     @Test
     public void largeTimeGapIsClampedToOneTenthSecond() {
         PoseSmoother s = new PoseSmoother();
-        PlayerPose v = vanilla(0.4F, 0.4F);
-        PlayerPose a = aim(-1.1F, -0.7F, 1F);
-        PlayerPose stalled = new PlayerPose();
-        PlayerPose bounded = new PlayerPose();
+        PoseFrame v = vanilla(0.4F, 0.4F);
+        PoseFrame a = aim(-1.1F, -0.7F, 1F);
+        PoseFrame stalled = new PoseFrame();
+        PoseFrame bounded = new PoseFrame();
 
         s.smooth(1, 0.0, a, v, stalled);
         s.smooth(1, 5.0, a, v, stalled); // hitch / tab-out
@@ -391,11 +390,11 @@ public class PoseSmootherTest {
     @Test
     public void outputWeightsStayWithinUnitInterval() {
         PoseSmoother s = new PoseSmoother();
-        PlayerPose v = vanilla(0F, 0F);
-        PlayerPose over = aim(-1F, -1F, 1F);
+        PoseFrame v = vanilla(0F, 0F);
+        PoseFrame over = aim(-1F, -1F, 1F);
         over.rightArmWeight = 2.5F;
         over.leftArmWeight = -1.5F;
-        PlayerPose out = new PlayerPose();
+        PoseFrame out = new PoseFrame();
         for (int i = 0; i <= 120; i++) {
             s.smooth(1, i * FRAME, over, v, out);
             assertTrue(out.rightArmWeight >= 0F && out.rightArmWeight <= 1F);

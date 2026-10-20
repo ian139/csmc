@@ -1,9 +1,8 @@
-package dev.csmc.client.thirdperson.blend;
+package dev.csmc.thirdperson.blend;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
-import dev.csmc.client.thirdperson.PlayerPose;
 import org.junit.Test;
 
 /**
@@ -16,8 +15,8 @@ public class MovementLayerTest {
     /** limbSwing at which cos(limbSwing * 0.6662) == -1. */
     private static final float HALF_CYCLE = (float) (Math.PI / 0.6662);
 
-    private static PlayerPose base() {
-        PlayerPose p = new PlayerPose();
+    private static PoseFrame base() {
+        PoseFrame p = new PoseFrame();
         p.rightArmX = -1.2F;
         p.rightArmY = -0.1F;
         p.rightArmZ = 0.05F;
@@ -31,23 +30,23 @@ public class MovementLayerTest {
         return p;
     }
 
-    private static PlayerPose apply(boolean airborne, boolean crouching, double vSpeed, float limbSwing, float amount,
+    private static PoseFrame apply(boolean airborne, boolean crouching, double vSpeed, float limbSwing, float amount,
             double sinceLanding) {
-        PlayerPose p = base();
+        PoseFrame p = base();
         MovementLayer.applyOffsets(p, airborne, crouching, vSpeed, limbSwing, amount, sinceLanding);
         return p;
     }
 
-    private static float dRightX(PlayerPose p) {
+    private static float dRightX(PoseFrame p) {
         return p.rightArmX - base().rightArmX;
     }
 
-    private static float dLeftX(PlayerPose p) {
+    private static float dLeftX(PoseFrame p) {
         return p.leftArmX - base().leftArmX;
     }
 
-    private static void assertNonArmXZUntouched(PlayerPose p) {
-        PlayerPose b = base();
+    private static void assertNonArmXZUntouched(PoseFrame p) {
+        PoseFrame b = base();
         assertEquals(b.rightArmY, p.rightArmY, 0F);
         assertEquals(b.leftArmY, p.leftArmY, 0F);
         assertEquals(b.rightArmWeight, p.rightArmWeight, 0F);
@@ -56,7 +55,7 @@ public class MovementLayerTest {
         assertEquals(b.headXOffset, p.headXOffset, 0F);
     }
 
-    private static void assertSamePose(PlayerPose a, PlayerPose b) {
+    private static void assertSamePose(PoseFrame a, PoseFrame b) {
         assertEquals(a.rightArmX, b.rightArmX, EPS);
         assertEquals(a.rightArmZ, b.rightArmZ, EPS);
         assertEquals(a.leftArmX, b.leftArmX, EPS);
@@ -69,24 +68,24 @@ public class MovementLayerTest {
 
     @Test
     public void standingStillLeavesPoseUnchanged() {
-        PlayerPose p = apply(false, false, 0.0, 3.7F, 0F, LONG_AGO);
+        PoseFrame p = apply(false, false, 0.0, 3.7F, 0F, LONG_AGO);
         assertSamePose(base(), p);
         assertNonArmXZUntouched(p);
     }
 
     @Test
     public void groundedWalkBobSwingsArmsInOpposition() {
-        PlayerPose peak = apply(false, false, 0.0, 0F, 1F, LONG_AGO);
+        PoseFrame peak = apply(false, false, 0.0, 0F, 1F, LONG_AGO);
         assertEquals(0.07F, dRightX(peak), EPS);
         assertEquals(-0.07F, dLeftX(peak), EPS);
 
-        PlayerPose trough = apply(false, false, 0.0, HALF_CYCLE, 1F, LONG_AGO);
+        PoseFrame trough = apply(false, false, 0.0, HALF_CYCLE, 1F, LONG_AGO);
         assertEquals(-0.07F, dRightX(trough), EPS);
         assertEquals(0.07F, dLeftX(trough), EPS);
 
         float swing = 1.3F;
         float amount = 0.5F;
-        PlayerPose mid = apply(false, false, 0.0, swing, amount, LONG_AGO);
+        PoseFrame mid = apply(false, false, 0.0, swing, amount, LONG_AGO);
         double expected = Math.cos(swing * 0.6662) * amount * 0.07;
         assertEquals(expected, dRightX(mid), EPS);
         assertEquals(-expected, dLeftX(mid), EPS);
@@ -96,7 +95,7 @@ public class MovementLayerTest {
     @Test
     public void walkBobRollIsSmall() {
         for (float swing = 0F; swing < 2 * HALF_CYCLE; swing += 0.37F) {
-            PlayerPose p = apply(false, false, 0.0, swing, 1F, LONG_AGO);
+            PoseFrame p = apply(false, false, 0.0, swing, 1F, LONG_AGO);
             assertTrue(Math.abs(p.rightArmZ - base().rightArmZ) <= 0.025F + EPS);
             assertTrue(Math.abs(p.leftArmZ - base().leftArmZ) <= 0.025F + EPS);
         }
@@ -111,9 +110,9 @@ public class MovementLayerTest {
 
     @Test
     public void airborneSuppressesWalkBobAndRaisesBothArms() {
-        PlayerPose a = apply(true, false, 0.0, 0F, 1F, LONG_AGO);
-        PlayerPose b = apply(true, false, 0.0, HALF_CYCLE, 1F, LONG_AGO);
-        PlayerPose c = apply(true, false, 0.0, 1.9F, 0F, LONG_AGO);
+        PoseFrame a = apply(true, false, 0.0, 0F, 1F, LONG_AGO);
+        PoseFrame b = apply(true, false, 0.0, HALF_CYCLE, 1F, LONG_AGO);
+        PoseFrame c = apply(true, false, 0.0, 1.9F, 0F, LONG_AGO);
         assertSamePose(a, b);
         assertSamePose(a, c);
 
@@ -146,14 +145,14 @@ public class MovementLayerTest {
 
     @Test
     public void crouchAddsLeanCompensationToBothArms() {
-        PlayerPose crouch = apply(false, true, 0.0, 0F, 0F, LONG_AGO);
+        PoseFrame crouch = apply(false, true, 0.0, 0F, 0F, LONG_AGO);
         assertEquals(0.28F, dRightX(crouch), EPS);
         assertEquals(0.28F, dLeftX(crouch), EPS);
         assertNonArmXZUntouched(crouch);
 
         float swing = 2.2F;
-        PlayerPose walk = apply(false, false, 0.0, swing, 0.7F, LONG_AGO);
-        PlayerPose crouchWalk = apply(false, true, 0.0, swing, 0.7F, LONG_AGO);
+        PoseFrame walk = apply(false, false, 0.0, swing, 0.7F, LONG_AGO);
+        PoseFrame crouchWalk = apply(false, true, 0.0, swing, 0.7F, LONG_AGO);
         assertEquals(0.28F, crouchWalk.rightArmX - walk.rightArmX, EPS);
         assertEquals(0.28F, crouchWalk.leftArmX - walk.leftArmX, EPS);
     }
@@ -162,7 +161,7 @@ public class MovementLayerTest {
     public void landingSettleFollowsDampedPulse() {
         double[] times = {0.02, 0.045, 0.09, 0.135, 0.17};
         for (double t : times) {
-            PlayerPose p = apply(false, false, 0.0, 0F, 0F, t);
+            PoseFrame p = apply(false, false, 0.0, 0F, 0F, t);
             assertEquals("t=" + t, landing(t), dRightX(p), EPS);
             assertEquals("t=" + t, landing(t), dLeftX(p), EPS);
             assertTrue("settle must push arms down (positive X)", dRightX(p) > 0F);
@@ -184,8 +183,8 @@ public class MovementLayerTest {
     @Test
     public void landingSettleStacksOnWalkBob() {
         float swing = 0.4F;
-        PlayerPose walk = apply(false, false, 0.0, swing, 1F, LONG_AGO);
-        PlayerPose landingWalk = apply(false, false, 0.0, swing, 1F, 0.06);
+        PoseFrame walk = apply(false, false, 0.0, swing, 1F, LONG_AGO);
+        PoseFrame landingWalk = apply(false, false, 0.0, swing, 1F, 0.06);
         assertEquals(landing(0.06), landingWalk.rightArmX - walk.rightArmX, EPS);
         assertEquals(landing(0.06), landingWalk.leftArmX - walk.leftArmX, EPS);
     }

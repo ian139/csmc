@@ -20,6 +20,14 @@ class IconsTest(unittest.TestCase):
                           'usp_silencer': cs2_icons.ICON_DIR + 'usp_silencer.vsvg_c'},
                          cs2_icons.icon_names(entries, ['usp_silencer', 'ak47', 'm14']))
 
+    def test_defuse_kit_uses_defuser_icon_alias(self):
+        entries = {cs2_icons.ICON_DIR + 'defuser.vsvg_c', cs2_icons.ICON_DIR + 'c4.vsvg_c'}
+        self.assertEqual({'defuse_kit': cs2_icons.ICON_DIR + 'defuser.vsvg_c',
+                          'c4': cs2_icons.ICON_DIR + 'c4.vsvg_c'},
+                         cs2_icons.icon_names(entries, ['defuse_kit', 'c4', 'healthshot']))
+        # The alias is strict: a raw defuse_kit icon does not satisfy the lookup.
+        self.assertEqual({}, cs2_icons.icon_names({cs2_icons.ICON_DIR + 'defuse_kit.vsvg_c'}, ['defuse_kit']))
+
     def test_path_relative_absolute_and_implicit_lineto(self):
         self.assertEqual([[(1, 1), (3, 1), (3, 4), (1, 4)], [(5, 5), (6, 5), (6, 6)]],
                          cs2_icons.parse_path('M1,1 3,1V4l-2 0z m4,4 1,0 0,1'))

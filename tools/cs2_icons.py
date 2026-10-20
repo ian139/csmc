@@ -20,9 +20,10 @@ _SKIPPED = {'defs', 'clipPath', 'mask', 'symbol', 'style', 'title', 'metadata', 
 
 
 def icon_names(entries, weapon_ids):
-    """weapon id -> VPK icon path for the ids that have one (csmc ids are CS2 item class names)."""
-    return {weapon: ICON_DIR + weapon + '.vsvg_c' for weapon in sorted(weapon_ids)
-            if ICON_DIR + weapon + '.vsvg_c' in entries}
+    """Item id -> owned equipment icon; csmc's passive kit uses CS2's defuser icon."""
+    aliases = {'defuse_kit': 'defuser'}
+    return {weapon: ICON_DIR + aliases.get(weapon, weapon) + '.vsvg_c' for weapon in sorted(weapon_ids)
+            if ICON_DIR + aliases.get(weapon, weapon) + '.vsvg_c' in entries}
 
 
 def _matrix_multiply(a, b):

@@ -6,14 +6,15 @@
   "description": "Server-authoritative CS-inspired guns, skins and throwable grenades for Minecraft LAN play, using locally exported CS2 assets.",
   "environment": "*",
   "entrypoints": {
-    "main": ["dev.csmc.CsmcMod"],
-    "client": ["dev.csmc.client.CsmcClient", "dev.csmc.client.render.CachedGunRendering", "dev.csmc.client.sound.CachedGunSounds", "dev.csmc.client.grenade.GrenadeClient", "dev.csmc.client.render.CaseTextures", "dev.csmc.client.armor.KevlarArmorClient"]
+    "main": ["dev.csmc.CsmcMod", "dev.csmc.thirdperson.ThirdPersonState"],
+    "client": ["dev.csmc.client.CsmcClient", "dev.csmc.client.render.CachedGunRendering", "dev.csmc.client.sound.CachedGunSounds", "dev.csmc.client.grenade.GrenadeClient", "dev.csmc.client.render.CaseTextures", "dev.csmc.client.armor.KevlarArmorClient", "dev.csmc.client.thirdperson.ThirdPersonClient"]
   },
   "mixins": [
     "csmc.mixins.json",
     "csmc.gloves.mixins.json",
     { "config": "csmc.client.mixins.json", "environment": "client" },
-    { "config": "csmc.grenade.client.mixins.json", "environment": "client" }
+    { "config": "csmc.grenade.client.mixins.json", "environment": "client" },
+    { "config": "csmc.thirdperson.client.mixins.json", "environment": "client" }
   ],
   "depends": {
     "fabricloader": ">=0.19.5",

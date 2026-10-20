@@ -10,12 +10,15 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import dev.csmc.client.thirdperson.ActionTimeline;
 import dev.csmc.grenade.GrenadeArc;
 import dev.csmc.grenade.GrenadeThrow;
 import dev.csmc.grenade.GrenadeThrowInput;
 import dev.csmc.grenade.GrenadeTuning;
 import dev.csmc.item.GrenadeItem;
+import dev.csmc.network.GrenadePrimePayload;
 import dev.csmc.network.GrenadeThrowPayload;
+import dev.csmc.thirdperson.melee.GrenadePoseCurves;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -42,6 +45,8 @@ import org.lwjgl.glfw.GLFW;
  * preview) or, on full release, throws by sending {@link GrenadeThrowPayload} with the strength of the buttons
  * pressed while primed. Switching slot/item, opening a screen, losing window focus or dying cancels without throwing; the grenade
  * stays in the inventory. Vanilla attack/use are suppressed while a main-hand grenade is held, except for spectators.
+ * Prime and cancel are announced with {@link GrenadePrimePayload} for third-person viewers, and mirrored into the
+ * local {@link ActionTimeline} because the server's broadcasts skip the actor (F5 body).
  */
 public final class GrenadeThrowClient {
     private static final long PRIME_NANOS = 150_000_000L;
@@ -122,12 +127,27 @@ public final class GrenadeThrowClient {
         int slot = player.getInventory().selected;
         boolean holding = stack.getItem() instanceof GrenadeItem && client.screen == null && player.isAlive()
                 && !player.isSpectator();
+        boolean wasPrimed = INPUT.primed();
         INPUT.tick(holding, !player.getCooldowns().isOnCooldown(stack.getItem()), client.isWindowActive(), slot,
                 stack.getItem(), client.options.keyAttack.isDown(), client.options.keyUse.isDown());
+        if (wasPrimed && !INPUT.primed() && INPUT.thrown() == null) {
+            // Cancelled (screen, focus, death, slot/item change): third-person viewers drop the cocked pose.
+            ClientPlayNetworking.send(new GrenadePrimePayload(false));
+            ActionTimeline.Entry action = ActionTimeline.current(player.getId());
+            if (action != null && (action.action() == ActionTimeline.Action.GRENADE_PRIME
+                    || action.action() == ActionTimeline.Action.GRENADE_THROW)) {
+                ActionTimeline.start(player.getId(), ActionTimeline.Action.NONE, ActionTimeline.now(), 0.0, 0);
+            }
+        }
         if (INPUT.primedThisTick() && stack.getItem() instanceof GrenadeItem grenade) {
             primedAt = System.nanoTime();
             GrenadeSounds.local(grenade.kind(), GrenadeSounds.PIN, player.getEyePosition(), SoundEvents.TRIPWIRE_CLICK_ON,
                     0.6F, 1.6F);
+            // The server judges the prime against this slot, which vanilla only syncs next tick for number keys.
+            client.getConnection().send(new ServerboundSetCarriedItemPacket(slot));
+            ClientPlayNetworking.send(new GrenadePrimePayload(true));
+            // Server state broadcasts skip the actor, so the local F5 body is driven from here.
+            ActionTimeline.start(player.getId(), ActionTimeline.Action.GRENADE_PRIME, ActionTimeline.now(), 0.0, 0);
         }
         GrenadeThrow.Strength thrown = INPUT.thrown();
         if (thrown != null) {
@@ -135,6 +155,8 @@ public final class GrenadeThrowClient {
             // Number-key selection is only synced by vanilla next tick; the server must judge this slot.
             client.getConnection().send(new ServerboundSetCarriedItemPacket(slot));
             ClientPlayNetworking.send(new GrenadeThrowPayload(thrown, ++sequence));
+            ActionTimeline.start(player.getId(), ActionTimeline.Action.GRENADE_THROW, ActionTimeline.now(),
+                    GrenadePoseCurves.THROW_SECONDS, thrown.ordinal());
         }
         if (INPUT.primed() && previewEnabled && stack.getItem() instanceof GrenadeItem grenade) {
             predict(client.level, player, grenade);

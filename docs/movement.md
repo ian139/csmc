@@ -23,6 +23,11 @@ speed) whenever the mode or the held item changes, and on join, respawn and dime
 Clients without the mod never receive the payload and keep vanilla movement (the server retries each tick until
 the channel is negotiated).
 
+**Per-player override:** an entity tag `csmc_movement_<mode>` (for example `/tag @s add csmc_movement_bhop`) replaces
+the world's mode for that player, so datapacks can give lobbies and arenas different movement (the hub pack uses
+`bhop` in lobbies and `competitive` in arenas). Remove the tag to fall back to the gamerule. Unknown suffixes are
+ignored; with several valid tags, `off`, `competitive`, `bhop`, `surf` is the precedence order.
+
 ## Controls (CS movement active)
 
 | Action | Key |

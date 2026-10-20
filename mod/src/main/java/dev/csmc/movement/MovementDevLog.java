@@ -21,7 +21,7 @@ final class MovementDevLog {
                         "[csmc move] server gt=%d name=%s pos=%.5f,%.5f,%.5f onGround=%b fall=%.3f mode=%s held=%.1f",
                         player.serverLevel().getGameTime(), player.getGameProfile().getName(), player.getX(),
                         player.getY(), player.getZ(), player.onGround(), player.fallDistance,
-                        CsMovement.mode(player.level()), CsMovement.heldMaxSpeed(player)));
+                        CsMovement.mode(player), CsMovement.heldMaxSpeed(player)));
             }
         });
     }

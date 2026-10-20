@@ -145,6 +145,41 @@ public class GrenadePrimeStateTest {
     }
 
     @Test
+    public void worldChangeOrRespawnAllowsFreshSameSlotPrime() {
+        GrenadePrimeState state = new GrenadePrimeState();
+        assertEquals(Result.PRIME, state.prime(0, true, 3, HE));
+        state.forgetPrime();
+        assertFalse(state.primed());
+        // The client dropped its prime silently; the same slot/item is a new prime, not a duplicate.
+        assertEquals(Result.PRIME, state.prime(5, true, 3, HE));
+        assertTrue(state.primed());
+        assertEquals(5, state.primedAt());
+    }
+
+    @Test
+    public void forgottenPrimeIsNeverCancelledLater() {
+        GrenadePrimeState state = new GrenadePrimeState();
+        state.prime(0, true, 3, HE);
+        state.forgetPrime();
+        // Observers already discarded the old entity's prime; nothing may reach the new world's observers.
+        assertEquals(Result.NONE, state.tick(true, 4, FLASH));
+        assertEquals(Result.NONE, state.tick(false, 3, HE));
+        assertEquals(Result.NONE, state.cancel());
+    }
+
+    @Test
+    public void forgettingPrimeKeepsRateWindow() {
+        GrenadePrimeState state = new GrenadePrimeState();
+        for (int i = 0; i < GrenadePrimeState.MAX_PRIMES; i++) {
+            assertEquals(Result.PRIME, state.prime(i, true, 0, HE));
+            state.forgetPrime();
+        }
+        assertEquals(Result.NONE, state.prime(GrenadePrimeState.MAX_PRIMES, true, 0, HE));
+        assertFalse(state.primed());
+        assertEquals(Result.PRIME, state.prime(GrenadePrimeState.WINDOW_TICKS, true, 0, HE));
+    }
+
+    @Test
     public void stateBecomesIdleOnceUnprimedAndOutsideWindow() {
         GrenadePrimeState state = new GrenadePrimeState();
         state.prime(10, true, 0, HE);

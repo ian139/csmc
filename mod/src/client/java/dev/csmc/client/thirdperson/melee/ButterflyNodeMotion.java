@@ -5,8 +5,8 @@ import dev.csmc.client.gltf.GltfPose;
 import dev.csmc.client.render.CachedGunRendering;
 import dev.csmc.thirdperson.melee.ButterflyFlipCurves;
 import dev.csmc.thirdperson.melee.KnifePoseCurves;
-import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.WeakHashMap;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
@@ -26,8 +26,12 @@ public final class ButterflyNodeMotion implements CachedGunRendering.ThirdPerson
     private static final Matrix4fc IDENTITY = new Matrix4f();
     private static final float MIN_AXIS_LENGTH = 1e-9f;
 
-    /** Cached topology per loaded model (default and legacy bodies are distinct models). */
-    private final Map<GltfModel, Rig> rigs = new IdentityHashMap<>(2);
+    /**
+     * Cached topology per loaded model (default and legacy bodies are distinct models). Weakly keyed so a model retired
+     * by a resource reload is collectable: {@link GltfModel} keeps {@link Object}'s identity equality, and a {@link Rig}
+     * holds only index arrays, never its model.
+     */
+    private final Map<GltfModel, Rig> rigs = new WeakHashMap<>(4);
     private final float[] angles = new float[PARTS.length];
     private final Matrix4f[] deltas = {new Matrix4f(), new Matrix4f(), new Matrix4f()};
     private final Matrix4f joint = new Matrix4f();

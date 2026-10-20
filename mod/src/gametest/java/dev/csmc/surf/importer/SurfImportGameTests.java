@@ -222,6 +222,7 @@ public final class SurfImportGameTests implements FabricGameTest {
         // A zone-only map with an in-world trigger and out-of-world destination must be rejected for its destination,
         // independently of cell and trigger bounds.
         TeleportZone localZone = map.zones().get(0);
+        // Destination is local to here: keep its translated world X outside at every random test origin.
         TeleportZone badDestination = new TeleportZone("bad_destination", localZone.volumes(),
                 new Vec3(outside - (double) here.getX(), 1, 0), 0, 0, true, null);
         SurfMapConverter.Converted zoneOnly = new SurfMapConverter.Converted(List.of(), List.of(badDestination),
@@ -238,8 +239,9 @@ public final class SurfImportGameTests implements FabricGameTest {
         Vec3 before = player.position();
         helper.assertFalse(SurfImport.teleport(player, level, away), "teleport outside the border must be refused");
         helper.assertTrue(player.position().equals(before), "player must not move");
+        // target = destination + player - landmark; choose a landmark that yields world X == outside.
         TeleportZone landmark = new TeleportZone("landmark", localZone.volumes(), before, 0, 0, false,
-                new Vec3(-outside, here.getY(), here.getZ()));
+                new Vec3(2.0 * before.x - outside, here.getY(), here.getZ()));
         helper.assertFalse(SurfImport.teleport(player, level, landmark),
                 "computed landmark target outside the border must be refused");
         TeleportZone tooHigh = new TeleportZone("too_high", localZone.volumes(),

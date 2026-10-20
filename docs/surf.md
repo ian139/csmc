@@ -121,8 +121,8 @@ integer block position is exact in double arithmetic for positions within 2^25 b
   the true surface, so a vanilla entity can never stand above where a CS player would surf.
 - **Combat / visibility:** bullets (including real shooters), knife obstruction, flash LOS, HE/C4 exposure and
   defuse visibility all see the entity-independent inscribed staircase, with CS movement on or off. These are
-  approximations, not exact analytic traces: collision stays inside the visible solid, up to 1/8 block per axis
-  from the surface (larger normal-distance error on arbitrary imported planes; see limits below).
+  approximations, not exact analytic traces: 1/8-block columns with tops rounded down to 1/64 block stay inside
+  the visible solid. A grazing bullet/visibility ray can pass through the gap between the staircase and visual slope.
 - **Outline / selection / ray picking:** the covering staircase (1/8 columns, rounded outwards), so the whole visible
   solid can be targeted.
 - The block entity syncs its planes to clients (update packet and chunk data) and persists them in NBT. Loaded or

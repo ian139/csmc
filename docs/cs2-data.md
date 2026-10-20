@@ -199,8 +199,8 @@ All 36 canonical gun ids in `CsmcMod.FIREARM_IDS` are registered as `csmc:<weapo
 including `csmc:ak47`, `csmc:glock`, `csmc:awp`, and `csmc:m4a1` (the M4A4).
 Each item's weapon-definition id is identical. Self-authored approximate class defaults keep every
 item usable without the cache; the AK-47 and Glock also have bundled datapack JSON definitions.
-No exported Valve files are bundled. Pistols use pistol ammunition; all other guns use rifle
-ammunition. Unknown imported weapon types produce a warning and use rifle ammunition.
+No exported Valve files are bundled. Ammunition comes from the shared `AmmoType.fromWeaponType` helper (`mod/src/main/java/dev/csmc/data/AmmoType.java`): pistols, SMGs and the taser use pistol/SMG ammunition (`csmc:pistol_ammo`); rifles, including the M14, and machine guns use rifle ammunition (`csmc:rifle_ammo`); sniper rifles use sniper ammunition (`csmc:sniper_ammo`); shotguns use shotgun shells (`csmc:shotgun_shells`).
+Unknown imported weapon types produce a warning and use rifle ammunition.
 On server startup and datapack reload, `data/weapons.vdata` inside the local cache overrides
 available primary and scoped-mode fields, resolving `_base`/`_prefab` inheritance. Precedence, lowest first:
 generated class placeholder, hand-authored reserve/reload facts, the datapack JSON, then exported

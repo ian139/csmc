@@ -128,6 +128,7 @@ def build(floor):
         'give @s csmc:rifle_ammo 180',
         'give @s csmc:pistol_ammo 60',
         'give @s csmc:sniper_ammo 30',
+        'give @s csmc:shotgun_shells 32',
         'give @s minecraft:golden_apple 5',
     ]
     enchantments = '[minecraft:enchantments={levels:{"minecraft:unbreaking":3,"minecraft:blast_protection":4}}]'

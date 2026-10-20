@@ -17,6 +17,8 @@ import net.minecraft.client.Screenshot;
  *   initial resource load finishes (no world or input needed).</li>
  *   <li>{@code -Dcsmc.devScreenshot=true}: once in a world, saves first- and third-person screenshots of whatever
  *   is held ({@code screenshots/csmc-dev-*.png}) without any input.</li>
+ *   <li>{@code -Dcsmc.devShineCompare=true}: once in a world, saves first-person and inventory screenshots with skin
+ *   shine on, then off ({@code csmc-dev-{first,inv}-{shine,matte}.png}); the saved setting is not changed.</li>
  * </ul>
  */
 final class DevPreload {
@@ -40,6 +42,7 @@ final class DevPreload {
                 }
             });
         }
+        if (Boolean.getBoolean("csmc.devShineCompare")) registerShineCompare();
         if (Boolean.getBoolean("csmc.devScreenshot")) {
             int[] ticks = {0};
             CameraType[] original = {null};
@@ -62,6 +65,32 @@ final class DevPreload {
                 }
             });
         }
+    }
+
+    private static void registerShineCompare() {
+        int[] ticks = {0};
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (client.player == null || client.level == null || ticks[0] < 0) return;
+            int tick = ++ticks[0];
+            var settings = dev.csmc.client.viewmodel.ViewmodelSettings.get();
+            if (tick == SETTLE_TICKS) {
+                settings.shine = true;
+                client.options.setCameraType(CameraType.FIRST_PERSON);
+            } else if (tick == SETTLE_TICKS + 20) {
+                shoot(client, "csmc-dev-first-shine.png");
+                client.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(client.player));
+            } else if (tick == SETTLE_TICKS + 40) {
+                shoot(client, "csmc-dev-inv-shine.png");
+                settings.shine = false;
+            } else if (tick == SETTLE_TICKS + 60) {
+                shoot(client, "csmc-dev-inv-matte.png");
+                client.setScreen(null);
+            } else if (tick == SETTLE_TICKS + 80) {
+                shoot(client, "csmc-dev-first-matte.png");
+                settings.shine = true;
+                ticks[0] = -1;
+            }
+        });
     }
 
     private static void shoot(Minecraft client, String name) {

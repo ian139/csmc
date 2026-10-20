@@ -157,6 +157,8 @@ public final class GunSystem {
 
     private static void bind(ServerPlayer player, State state) {
         ItemStack current = player.getMainHandItem();
+        // An input packet can arrive before the new stack's first inventory tick.
+        if (current.getItem() instanceof GunItem gun) gun.initializeMagazine(current);
         int slot = player.getInventory().selected;
         if (state.gun != current || state.slot != slot) {
             boolean drawn = current.getItem() instanceof GunItem && (slot != state.slot || current.getItem() != state.gun.getItem());

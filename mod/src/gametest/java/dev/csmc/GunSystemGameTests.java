@@ -3,6 +3,8 @@ package dev.csmc;
 import dev.csmc.data.WeaponData;
 import dev.csmc.data.WeaponRegistry;
 import dev.csmc.item.GunItem;
+import dev.csmc.skin.SkinData;
+import dev.csmc.skin.gameplay.SkinGameplay;
 import dev.csmc.network.GunActionPayload;
 import dev.csmc.network.GunSoundPayload;
 import io.netty.buffer.Unpooled;
@@ -51,12 +53,103 @@ public final class GunSystemGameTests implements FabricGameTest {
         helper.succeed();
     }
 
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE, timeoutTicks = 40)
+    public void everyNewFirearmInitializesToEffectiveCapacityInInventory(GameTestHelper helper) {
+        ServerPlayer player = player(helper);
+        List<ItemStack> guns = new ArrayList<>();
+        SkinData skin = new SkinData(920001, 0.3f, 5);
+        for (String id : CsmcMod.FIREARM_IDS) {
+            ItemStack gun = new ItemStack(CsmcMod.GUNS.get(id));
+            helper.assertTrue(!gun.has(CsmcMod.MAGAZINE), id + " starts uninitialized");
+            gun.set(SkinGameplay.SKIN, skin);
+            player.getInventory().setItem(guns.size(), gun);
+            guns.add(gun);
+        }
+        ItemStack reserve = new ItemStack(CsmcMod.PISTOL_AMMO, 64);
+        player.getInventory().setItem(40, reserve);
+        player.getInventory().selected = 0;
+        // Mock server players do not run normal inventory ticks automatically.
+        player.getInventory().tick();
+        helper.runAfterDelay(2, () -> {
+            player.getInventory().tick();
+            for (ItemStack gun : guns) {
+                GunItem item = (GunItem) gun.getItem();
+                helper.assertValueEqual(gun.getOrDefault(CsmcMod.MAGAZINE, -1),
+                        WeaponRegistry.get(item.weaponId()).magazineSize(), item.weaponId() + " effective capacity");
+                helper.assertValueEqual(gun.get(SkinGameplay.SKIN), skin, item.weaponId() + " skin preserved");
+            }
+            helper.assertValueEqual(reserve.getCount(), 64, "initial magazines do not consume reserve");
+            remove(player);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE, timeoutTicks = 40)
+    public void firstTriggerInitializesBeforeInventoryTick(GameTestHelper helper) {
+        ServerPlayer player = player(helper);
+        ItemStack gun = new ItemStack(CsmcMod.GLOCK);
+        WeaponData data = WeaponRegistry.get(CsmcMod.GLOCK.weaponId());
+        ItemStack reserve = new ItemStack(CsmcMod.ammo(data.ammoType()), 64);
+        player.getInventory().setItem(0, gun);
+        player.getInventory().setItem(2, reserve);
+        player.getInventory().selected = 0;
+        GunSystem.handle(player, GunActionPayload.PRESS);
+        helper.assertValueEqual(gun.getOrDefault(CsmcMod.MAGAZINE, -1), data.magazineSize(),
+                "first input initializes the authoritative magazine immediately");
+        helper.runAfterDelay(2, () -> {
+            helper.assertValueEqual(gun.getOrDefault(CsmcMod.MAGAZINE, -1), data.magazineSize() - 1,
+                    "first trigger fires from a full magazine");
+            helper.assertValueEqual(reserve.getCount(), 64, "firing consumes no reserve rounds");
+            GunSystem.handle(player, GunActionPayload.RELEASE);
+            remove(player);
+            helper.succeed();
+        });
+    }
+
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE, timeoutTicks = 40)
+    public void explicitEmptyAndPartialMagazinesSurviveTicksAndSelection(GameTestHelper helper) {
+        ServerPlayer player = player(helper);
+        ItemStack empty = new ItemStack(CsmcMod.GLOCK);
+        empty.set(CsmcMod.MAGAZINE, 0);
+        ItemStack partial = new ItemStack(CsmcMod.AK47);
+        int rounds = WeaponRegistry.get(CsmcMod.AK47.weaponId()).magazineSize() - 1;
+        partial.set(CsmcMod.MAGAZINE, rounds);
+        player.getInventory().setItem(0, empty);
+        player.getInventory().setItem(1, partial);
+        player.getInventory().selected = 0;
+        GunSystem.handle(player, GunActionPayload.PRESS);
+        player.getInventory().tick();
+        helper.runAfterDelay(2, () -> {
+            GunSystem.handle(player, GunActionPayload.RELEASE);
+            player.getInventory().selected = 1;
+            GunSystem.handle(player, GunActionPayload.RELEASE);
+            SkinData skin = new SkinData(920001, 0.3f, 5);
+            empty.set(SkinGameplay.SKIN, skin);
+            partial.set(SkinGameplay.SKIN, skin);
+            player.getInventory().tick();
+        });
+        helper.runAfterDelay(4, () -> {
+            player.getInventory().selected = 0;
+            GunSystem.handle(player, GunActionPayload.RELEASE);
+            player.getInventory().tick();
+        });
+        helper.runAfterDelay(6, () -> {
+            helper.assertValueEqual(empty.getOrDefault(CsmcMod.MAGAZINE, -1), 0,
+                    "explicit empty magazine stays empty after dry fire, skin change and reselection");
+            helper.assertValueEqual(partial.getOrDefault(CsmcMod.MAGAZINE, -1), rounds,
+                    "partial magazine survives ticks, skin change and selection");
+            remove(player);
+            helper.succeed();
+        });
+    }
+
     @GameTest(template = FabricGameTest.EMPTY_STRUCTURE, timeoutTicks = 300)
     public void reloadConsumesOnlyOnCompletionAndCancelsWhenSwitched(GameTestHelper helper) {
         ServerPlayer player = player(helper);
         var data = WeaponRegistry.get(CsmcMod.id("glock"));
         helper.assertTrue(data != null, "Server datapack weapon registry must be loaded");
         ItemStack pistol = new ItemStack(CsmcMod.GLOCK);
+        pistol.set(CsmcMod.MAGAZINE, 0);
         ItemStack ammo = new ItemStack(CsmcMod.ammo(data.ammoType()), 64);
         player.getInventory().setItem(0, pistol);
         player.getInventory().setItem(2, ammo);

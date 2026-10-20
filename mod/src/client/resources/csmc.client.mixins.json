@@ -12,6 +12,7 @@
     "KnifeInputMixin",
     "KnifeKeyEdgeMixin",
     "ScopeGameRendererMixin",
+    "GunWalkingBobMixin",
     "ScopeMouseMixin",
     "ScopeMinecraftMixin",
     "ScopeGuiMixin",

@@ -96,6 +96,7 @@ Models are exported as glTF with materials, animations and textures. The exporte
 - Clip mapping comes from the manifest's per-weapon `animations` (fire/reload/draw/inspect). Without that field, the clip list is used: `shoot`/`fire` for fire, `reload` for reload, `draw`/`deploy` for draw, `inspect`/`inventory_inspect` for inspect. No clip is guaranteed to exist.
 - **Inspect:** default key `F`, rebindable under the `csmc` controls category. Inspecting lasts 2.5 s. With viewmodel clips the main hand plays CS2's `lookat` clip (above). Only as the fallback (no viewmodel clips or arms, the off hand, other players), the held gun gets a procedural camera-facing rotate/tilt on top of the mapped world-model clip: CS2 world models ship only `inventory_inspect`, a single-key static inventory pose (duration 0), so the procedural motion supplies all of that animation. Other players see the mapped clip with a smaller procedural tilt. The server starts an inspect only for a living, non-spectator player holding a gun that is not reloading and whose trigger is not held. Firing, starting a reload, or changing slot/item cancels it.
 - **Ammo HUD:** while holding a gun, a bottom-right readout shows the weapon silhouette, a divider, the rounds in the magazine (large) and the matching inventory ammo (small). Values come from the server (`AmmoHudPayload`, sent only when they change), so magazine capacity and reserve stay separate. A small line above it shows `Reloading…`, or briefly `No matching ammunition` / `Reload cancelled` for the gun that caused it. It is hidden with no gun held, with F1 (hide GUI) and in spectator mode. Firing reduces the magazine only; completing a reload transfers exactly the missing rounds from matching inventory ammo stacks (for example, 16 + 98 reserve becomes 30 + 84). Reserve totals all matching stacks, not just the stack visible in the hotbar.
+- **Walking weapon bob:** holding a gun reduces first-person walking bob to 25% of vanilla amplitude, including the exported arms and fallback model. World-camera bob, hurt motion, recoil, looking sway and third-person animations are unchanged.
 - Exports are glTF Y-up, in metres, barrel along +Z (checked on all 35 exported guns). In hand, guns render at real size, pivoted on their `ag1_hand_r` grip node. In the GUI, on the ground and in item frames, a gun is fitted to one block. If a model's largest extent is over 5 units, it is assumed to be in raw Source inches and scaled by 0.0254.
 
 For the AK47 worldmodel, the manifest's `animations` mapping is `{"fire":"shoot","reload":"reload","inspect":"inventory_inspect"}` when those clips export. `draw` is deliberately left unset; this model has no draw clip. The exporter (`ACTION_CLIPS` in `tools/export-cs2-assets`) maps `inspect` to the first clip present from `inspect`, `inventory_inspect`. Rerunning the exporter against the same source refreshes `animations` for every cached weapon without re-exporting models.
@@ -201,6 +202,12 @@ To check a skin in game without any input, add `-Dcsmc.devSkin=<weapon>:<paint_k
 ## Ammunition types
 
 Each gun's `ammo_type` selects the ammunition item that fills its magazine and supplies its reserve. Reload pulls the missing rounds from every matching stack in the inventory, and the reserve HUD totals all of them. A gun's class comes from its CS2 `m_WeaponType` during import; an authored `ammo_type` in the datapack wins over that.
+
+New guns start with a full magazine using the server's effective weapon capacity,
+without taking rounds from reserve. This initialization happens only while the
+magazine component is absent; explicit empty or partially used magazines stay
+as they are. Once those initial rounds are spent, normal ammo-consuming reloads
+still apply.
 
 | `ammo_type` | Item (`csmc:`) | Weapon class | Explicit memberships |
 |---|---|---|---|

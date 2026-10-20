@@ -92,5 +92,5 @@ The hub box is forceloaded.
 
 ## Things to know
 
-- The PvE arena's join and round start clear every carried item that is not a registered firearm or knife (`csmc_arena:loadout`). Workshop gold nuggets, cases, gloves, skins and ammunition are lost unless they are in the lobby's ender chest. Players should store property before entering the PvE arena.
+- The PvE arena's join and round start (`csmc_arena:loadout`) no longer remove personal items: Workshop gold nuggets, cases, skin attachments, gloves, kevlar and other weapons stay in the inventory. It supplies any missing AK-47, M4A4, AWP and knife, fills only empty armor slots with enchanted chainmail, and replaces arena ammunition and golden apples with a fresh supply (existing ammunition of those four types is reset, not added to).
 - The server log shows one `Display entity: Not a string` error for every text display summoned (the PvE lobby title does the same). The entities are created and render; it is not a command failure.

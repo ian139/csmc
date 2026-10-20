@@ -113,18 +113,20 @@ def build(floor):
     ]
     f['build_all'] = [f'function {NS}:build_lobby', f'function {NS}:build_arena']
 
-    # Commands only examine carried/equipped slots: never ender chest storage. Keeping a
-    # stack means leaving it entirely untouched, including skin, name, magazine and other components.
-    slots = ([f'hotbar.{i}' for i in range(9)] + [f'inventory.{i}' for i in range(27)] +
-             ['weapon.offhand', 'armor.head', 'armor.chest', 'armor.legs', 'armor.feet'])
-    f['loadout'] = [
-        f'execute unless items entity @s {slot} #{NS}:kept_weapons run item replace entity @s {slot} with minecraft:air'
-        for slot in slots
-    ]
+    # Commands only examine carried/equipped slots and never remove anything: personal items (Workshop nuggets,
+    # cases, skin attachments, gloves, kevlar, other weapons) stay untouched, including skin, name, magazine and
+    # other components. Missing guns, a knife and armor are supplied; arena consumables (ammunition and golden
+    # apples) are replaced with a fresh supply rather than accumulating.
+    f['loadout'] = []
     for gun in ('ak47', 'm4a1', 'awp'):
         f['loadout'].append(f'execute unless items entity @s container.* csmc:{gun} unless items entity @s weapon.offhand csmc:{gun} run give @s csmc:{gun}')
     f['loadout'] += [
         f'execute unless items entity @s container.* #{NS}:knives unless items entity @s weapon.offhand #{NS}:knives run give @s csmc:knife',
+        'clear @s csmc:rifle_ammo',
+        'clear @s csmc:pistol_ammo',
+        'clear @s csmc:sniper_ammo',
+        'clear @s csmc:shotgun_shells',
+        'clear @s minecraft:golden_apple',
         'give @s csmc:rifle_ammo 180',
         'give @s csmc:pistol_ammo 60',
         'give @s csmc:sniper_ammo 30',
@@ -133,7 +135,7 @@ def build(floor):
     ]
     enchantments = '[minecraft:enchantments={levels:{"minecraft:unbreaking":3,"minecraft:blast_protection":4}}]'
     for slot, item in (('head', 'helmet'), ('chest', 'chestplate'), ('legs', 'leggings'), ('feet', 'boots')):
-        f['loadout'].append(f'item replace entity @s armor.{slot} with minecraft:chainmail_{item}{enchantments}')
+        f['loadout'].append(f'execute unless items entity @s armor.{slot} * run item replace entity @s armor.{slot} with minecraft:chainmail_{item}{enchantments}')
     f['clear_hostiles'] = [
         f'kill @e[type=#{NS}:dangerous_mobs,tag=!arena_visitor,tag=!arena_lobby,{bounds}]',
         f'kill @e[type=!player,tag=arena_mob,tag=!arena_visitor,tag=!arena_lobby,{bounds}]',

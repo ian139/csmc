@@ -189,7 +189,7 @@ def build(floor):
     # Podium with the return button.
     a += [fill(98, floor + 1, 98, 102, floor + 1, 102, 'smooth_quartz'),
           fill(99, floor + 2, 99, 101, floor + 2, 101, 'gold_block'),
-          command_block(CX, floor + 1, CZ, f'tp @p {lobby_spawn}'),
+          command_block(CX, floor + 1, CZ, f'tp @p[distance=..4] {lobby_spawn}'),
           f'setblock {CX} {floor + 3} {CZ} minecraft:polished_blackstone_button[face=floor,facing=north]',
           sign(CX, floor + 2, 102, 'south', 'RETURN', 'to lobby')]
     # Stands, with colour-coded rows.

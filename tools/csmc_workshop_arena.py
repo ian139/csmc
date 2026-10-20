@@ -349,6 +349,9 @@ def build(floor: int) -> dict[str, list[str]]:
         f'tp @s {lobby}',
         *[f'execute if score @s ws_mode matches {value} run gamemode {mode} @s'
           for value, mode in enumerate(('survival', 'creative', 'adventure', 'spectator'))],
+        # In the hub world (csmc_hub pinned the world), non-admins stay in adventure even for one tick.
+        'execute if score #hub csmc_hub_state matches 1 unless entity @s[tag=csmc_admin] '
+        'unless entity @s[gamemode=spectator] run gamemode adventure @s',
         'execute if entity @s[team=ws_blue] run team leave @s',
         'execute if entity @s[team=ws_red] run team leave @s',
         'tag @s remove ws_blue', 'tag @s remove ws_red',

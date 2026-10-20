@@ -154,6 +154,9 @@ def build(floor, pve_floor, ws_floor):
         'scoreboard objectives setdisplay sidebar',
         f'setworldspawn {spawn_block[0]} {spawn_block[1]} {spawn_block[2]} 180',
         f'forceload add {hub[0]} {hub[2]} {hub[3]} {hub[5]}',
+        # Other packs check this to know they run inside the hub world (Workshop leave keeps adventure).
+        'scoreboard objectives add csmc_hub_state dummy',
+        'scoreboard players set #hub csmc_hub_state 1',
     ]
     f['build_all'] = [f'function {NS}:build']
 

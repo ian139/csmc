@@ -11,6 +11,7 @@ import dev.csmc.data.CachePaths;
 import dev.csmc.data.PriorityExecutor;
 import dev.csmc.melee.KnifeClipChooser;
 import dev.csmc.viewmodel.GunClipChooser;
+import dev.csmc.viewmodel.EquipmentClipChooser;
 import dev.csmc.viewmodel.ViewmodelClipChooser;
 import dev.csmc.viewmodel.ViewmodelClipPlayer;
 import dev.csmc.viewmodel.ViewmodelFraming;
@@ -176,16 +177,17 @@ final class ViewmodelClips {
             JsonObject files = object(record, "viewmodel_clips");
             // Gun records keep `animations` for their world-model clips; their viewmodel mapping is separate.
             JsonObject gunAnimations = object(record, "viewmodel_animations");
-            boolean gun = gunAnimations != null;
-            JsonObject animations = gun ? gunAnimations : object(record, "animations");
+            boolean equipment = "equipment".equals(string(record, "kind"));
+            boolean gun = gunAnimations != null && !equipment;
+            JsonObject animations = gun || equipment ? gunAnimations : object(record, "animations");
             if (animations == null || files == null) return null;
             Map<String, String> mapped = new HashMap<>();
             for (var e : animations.entrySet()) {
                 if (e.getValue().isJsonPrimitive()) mapped.put(e.getKey(), e.getValue().getAsString());
             }
             Set<String> wanted = new LinkedHashSet<>();
-            if (gun) {
-                for (String action : GunClipChooser.ACTIONS) {
+            if (gun || equipment) {
+                for (String action : equipment ? EquipmentClipChooser.ACTIONS : GunClipChooser.ACTIONS) {
                     String clip = mapped.get(action);
                     if (clip != null) wanted.add(clip);
                 }
@@ -195,7 +197,7 @@ final class ViewmodelClips {
             }
             Map<String, Track> tracks = new HashMap<>();
             for (String name : wanted) {
-                Track track = load(root, files, name, gun);
+                Track track = load(root, files, name, gun || equipment);
                 if (track != null) tracks.put(name, track);
             }
             CsmcMod.LOGGER.info("[csmc glTF] {}: viewmodel clips {}", id, tracks.keySet());
@@ -203,7 +205,7 @@ final class ViewmodelClips {
             // Choose only among clips that actually loaded, so a missing variant cannot stall idle or an action.
             Collection<String> loaded = tracks.keySet();
             JsonElement singleShells = record.get("viewmodel_reload_single_shells");
-            ViewmodelClipChooser chooser = gun
+            ViewmodelClipChooser chooser = equipment ? new EquipmentClipChooser(mapped, loaded) : gun
                     ? new GunClipChooser(mapped, loaded, singleShells != null && singleShells.isJsonPrimitive()
                             && singleShells.getAsBoolean())
                     : new KnifeClipChooser(mapped, loaded);

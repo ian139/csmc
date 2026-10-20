@@ -452,6 +452,14 @@ After a cancel, fresh equipment use or defuse can start on the following server 
 - The defuse kit is not consumed, so one kit can defuse any number of bombs.
 - Continuing to hold use on an active defuse does not restart its timer; the restart gap applies only after cancellation. Only the current defuser can renew an active hold. A player displaced by another defuser must start a fresh attempt and observes the same restart gap.
 
+### Equipment: client
+
+- Healthshot and C4 use a dedicated equipment viewmodel route, with exported CS2 arms, gloves and draw/idle/use clips. C4 also supports **F** inspect. Its authored 4-second plant clip is scaled to the server's 3-second planting action.
+- The healthshot HUD shows remaining charges instead of firearm ammo. Injecting, planting and defusing show server-confirmed progress; releasing use or switching items cancels the held action.
+- The planted bomb renders its cached world model in the planted pose, with an approximated blinking indicator and countdown. These indicators are Minecraft presentation, not a recreation of Valve's animated screen shader.
+- Cached equipment sounds play positionally. Preparation/planting sounds stop when the action is cancelled; bomb beeps and disarm/explosion events follow the server.
+- The defuse kit is passive equipment with a world model and equip sound; there is no invented first-person kit animation.
+
 ### Not implemented
 
 The riot shield, Danger Zone equipment (bump mine, breach charge, tablet, tactical-awareness grenade, zone repulsor, rockets and launchers), fists, melee tools, snowball and parachute are outside this scope. The local CS2 export does not contain complete models, clips or definitions for them.

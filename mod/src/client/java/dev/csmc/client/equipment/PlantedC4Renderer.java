@@ -1,7 +1,6 @@
 package dev.csmc.client.equipment;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.math.Axis;
 import dev.csmc.client.render.CachedGunRendering;
 import dev.csmc.equipment.EquipmentRegistry;
 import dev.csmc.equipment.PlantedC4Entity;
@@ -18,6 +17,7 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
 
 /**
  * Planted C4: the cached world model in its authored planted pose ({@link CachedGunRendering#renderPlantedC4}) at the
@@ -37,6 +37,7 @@ public final class PlantedC4Renderer extends EntityRenderer<PlantedC4Entity> {
     private static final float GAP = 3.0F;
     /** Client game time of each bomb's latest beep; weak so removed bombs drop out. */
     private static final Map<PlantedC4Entity, Long> LAST_BEEP = new WeakHashMap<>();
+    private final Quaternionf rotation = new Quaternionf();
 
     private PlantedC4Renderer(EntityRendererProvider.Context context) {
         super(context);
@@ -59,7 +60,7 @@ public final class PlantedC4Renderer extends EntityRenderer<PlantedC4Entity> {
     public void render(PlantedC4Entity bomb, float yaw, float partialTick, PoseStack poses, MultiBufferSource buffers,
                        int light) {
         poses.pushPose();
-        poses.mulPose(Axis.YP.rotationDegrees(180.0F - yaw));
+        poses.mulPose(rotation.rotationY((float) Math.toRadians(180.0F - yaw)));
         CachedGunRendering.renderPlantedC4(poses, buffers, light);
         poses.popPose();
         renderReadout(bomb, partialTick, poses, buffers, light);

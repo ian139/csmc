@@ -46,7 +46,8 @@ def publish(path, write):
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(dir=path.parent, prefix='.' + path.name + '.', suffix='.tmp')
     try:
-        os.fchmod(fd, 0o644)
+        if hasattr(os, 'fchmod'):   # Windows before Python 3.13 has no fchmod; keep native permissions there
+            os.fchmod(fd, 0o644)
         with os.fdopen(fd, 'wb') as handle:
             fd = None
             write(handle)

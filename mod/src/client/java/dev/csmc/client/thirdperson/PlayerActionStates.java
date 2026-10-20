@@ -14,8 +14,14 @@ final class PlayerActionStates {
                     ActionTimeline.start(payload.entityId(), ActionTimeline.Action.GRENADE_PRIME, now, 0.0, payload.value());
             case PlayerActionStatePayload.GRENADE_THROW ->
                     ActionTimeline.start(payload.entityId(), ActionTimeline.Action.GRENADE_THROW, now, 0.5, payload.value());
-            case PlayerActionStatePayload.GRENADE_CANCEL ->
+            case PlayerActionStatePayload.GRENADE_CANCEL -> {
+                // Only cancel a grenade action: a later draw of another item must survive a late cancel.
+                ActionTimeline.Entry current = ActionTimeline.current(payload.entityId());
+                if (current != null && (current.action() == ActionTimeline.Action.GRENADE_PRIME
+                        || current.action() == ActionTimeline.Action.GRENADE_THROW)) {
                     ActionTimeline.start(payload.entityId(), ActionTimeline.Action.NONE, now, 0.0, 0);
+                }
+            }
             default -> { }
         }
     }

@@ -24,25 +24,25 @@ Requested features to plan after current work; not started or scheduled. No impl
 - [x] Use actual server-authoritative magazine and total matching inventory ammo values, updating on shots and completed reloads. Keep magazine capacity distinct from reserve ammo; do not copy the screenshot's example numbers or show duplicate ammo readouts.
 - [x] Hide it when no gun is held and respect Minecraft GUI scaling without overlapping the hotbar. Scope is the weapon icon/ammunition display only, not the screenshot's other visuals or assets.
 
-## Stronger bullet-resistant armor
-- [ ] Add stronger armor that meaningfully protects against gunfire.
-- [ ] Give it a more realistic CS-style appearance rather than only vanilla armor visuals.
-- [ ] Determine how protection, penetration, durability, and existing enchantments should interact before implementation.
+## Stronger bullet-resistant armor (done)
+- [x] Add stronger armor that meaningfully protects against gunfire.
+- [x] Give it a more realistic CS-style appearance rather than only vanilla armor visuals.
+- [x] Determine how protection, penetration, durability, and existing enchantments should interact before implementation.
 
-## Hidden and unused CS weapons/items
-- [ ] Inventory hidden, unused, legacy, and special-mode CS weapons/items in the available game files, including shields and syringes/healthshots; investigate whether rocket-launcher-style weapons exist.
-- [ ] Distinguish functional items from leftover assets, incomplete prototypes, and items absent from the available CS version. Do not assume the requested examples exist.
-- [ ] Add all discovered usable items, with their relevant first-person hand/viewmodels, arms/gloves, animations, sounds, and gameplay effects where available; document missing assets or behavior.
+## Hidden and unused CS weapons/items (done)
+- [x] Inventory hidden, unused, legacy, and special-mode CS weapons/items in the available game files, including shields and syringes/healthshots; investigate whether rocket-launcher-style weapons exist.
+- [x] Distinguish functional items from leftover assets, incomplete prototypes, and items absent from the available CS version. Do not assume the requested examples exist.
+- [x] Add all discovered usable items, with their relevant first-person hand/viewmodels, arms/gloves, animations, sounds, and gameplay effects where available; document missing assets or behavior.
 
-## Ammunition categories
+## Ammunition categories (done)
 - [x] Add dedicated sniper ammunition and shotgun shells.
 - [x] Make pistols and SMGs share one ammunition type; retain rifle ammunition for rifles and machine guns.
 - [x] Update weapon assignments, reload consumption, reserve HUD, crafting, and item labels consistently.
 
-## Weapon damage and role balancing
-- [ ] Keep guns highly damaging and stronger than vanilla weapons, while giving each gun a useful role rather than making one gun the best choice everywhere.
-- [ ] Balance damage alongside range, spread, recoil, fire rate, magazine capacity, reload time, penetration, movement, and ammunition cost to establish meaningful tradeoffs.
-- [ ] Evaluate against both vanilla mobs and armored LAN players, coordinating with the stronger-armor backlog item; do not commit to exact values before playtesting.
+## Weapon damage and role balancing (implemented; values pending playtest)
+- [x] Keep guns highly damaging and stronger than vanilla weapons, while giving each gun a useful role rather than making one gun the best choice everywhere.
+- [x] Balance damage alongside range, spread, recoil, fire rate, magazine capacity, reload time, penetration, movement, and ammunition cost to establish meaningful tradeoffs.
+- [ ] Evaluate against both vanilla mobs and armored LAN players, coordinating with the stronger-armor backlog item; do not commit to exact values before playtesting. (Modelled in `docs/balance.md`; tune via `data/<ns>/weapon_balance/*.json` and `/reload` after playtesting.)
 
 ## Silencer attach and detach
 - [ ] Let the M4A1-S and USP-S remove and fit their silencers, using CS2's attach/detach viewmodel animations, with the matching sound and damage/accuracy behavior.

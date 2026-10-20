@@ -22,6 +22,25 @@ public final class ArmorModel {
     /** Damage is in CS units, before conversion to Minecraft health. Wear is unenchanted durability. */
     public record Absorption(double healthDamage, int armorWear, EquipmentSlot slot, boolean protectedHit) {}
 
+    /** Bullet protection per armor tier: the share of CS kevlar's absorption that the tier provides. */
+    public static final double KEVLAR_PROTECTION = 1.0;
+    public static final double NETHERITE_PROTECTION = 0.8;
+    public static final double DIAMOND_PROTECTION = 0.65;
+    public static final double IRON_PROTECTION = 0.5;
+    /** Chainmail, gold and turtle. */
+    public static final double CHAIN_PROTECTION = 0.35;
+    /** Leather, unrecognized modded materials and non-ArmorItem pieces with an armor value. */
+    public static final double LEATHER_PROTECTION = 0.2;
+
+    /**
+     * Pure absorption math for a covered, unbroken piece: CS health damage left after armor of the given
+     * {@code protection} tier. Kevlar ({@code protection} 1) is CS's {@code D × clamp(armorRatio × 0.5, 0, 1)}.
+     */
+    public static double healthDamage(double csDamage, double protection, double weaponArmorRatio) {
+        double ratio = Mth.clamp(weaponArmorRatio * 0.5, 0.0, 1.0);
+        return csDamage * (1.0 - protection * (1.0 - ratio));
+    }
+
     public static Absorption absorb(LivingEntity target, TraceResult.HitGroup group, double csDamage,
                                      double weaponArmorRatio, double armorBonus) {
         EquipmentSlot slot = switch (group) {
@@ -34,9 +53,8 @@ public final class ArmorModel {
                 || (stack.getMaxDamage() > 0 && stack.getDamageValue() >= stack.getMaxDamage())) {
             return new Absorption(csDamage, 0, slot, false);
         }
-        double protection = stack.getItem() instanceof ArmorItem armor ? protection(armor) : 0.2;
-        double ratio = Mth.clamp(weaponArmorRatio * 0.5, 0.0, 1.0);
-        double health = csDamage * (1.0 - protection * (1.0 - ratio));
+        double protection = stack.getItem() instanceof ArmorItem armor ? protection(armor) : LEATHER_PROTECTION;
+        double health = healthDamage(csDamage, protection, weaponArmorRatio);
         int wear = (int) Math.max(0.0, (csDamage - health) * armorBonus);
         return new Absorption(health, wear, slot, true);
     }
@@ -69,13 +87,13 @@ public final class ArmorModel {
 
     private static double protection(ArmorItem armor) {
         var material = armor.getMaterial();
-        if (material.equals(KevlarArmor.MATERIAL)) return 1.0;
-        if (material.equals(ArmorMaterials.NETHERITE)) return 0.8;
-        if (material.equals(ArmorMaterials.DIAMOND)) return 0.65;
-        if (material.equals(ArmorMaterials.IRON)) return 0.5;
+        if (material.equals(KevlarArmor.MATERIAL)) return KEVLAR_PROTECTION;
+        if (material.equals(ArmorMaterials.NETHERITE)) return NETHERITE_PROTECTION;
+        if (material.equals(ArmorMaterials.DIAMOND)) return DIAMOND_PROTECTION;
+        if (material.equals(ArmorMaterials.IRON)) return IRON_PROTECTION;
         if (material.equals(ArmorMaterials.CHAIN) || material.equals(ArmorMaterials.GOLD)
-                || material.equals(ArmorMaterials.TURTLE)) return 0.35;
+                || material.equals(ArmorMaterials.TURTLE)) return CHAIN_PROTECTION;
         // Leather and unrecognized modded materials get the conservative lowest real-armor tier.
-        return 0.2;
+        return LEATHER_PROTECTION;
     }
 }

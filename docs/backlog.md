@@ -6,7 +6,7 @@ Requested features to plan after current work; not started or scheduled. No impl
 - [ ] Add one more arena, separate from and preserving the existing arenas. This is the OP session's next queued implementation task; do not start it merely by recording this entry.
 - [ ] Select an actual CS:GO Steam Workshop 1v1 map and reproduce it 1:1: verify its layout, dimensions, elevations, cover, and sightlines from available permitted map/reference files, and document the Source-to-Minecraft scale and any unavoidable block-grid differences.
 - [ ] Reuse the existing 1v1 arena's match flow: team joining, countdown, first-to-five scoring, respawns/protection, reset/rebuild, and preservation of personal equipment.
-- [ ] Replace automatic case prizes for this new arena with a villager trading post offering gun-skin attachments, knife-skin attachments, and cases for gold nuggets. Cases should be cheaper; individual skins should be expensive. Set exact prices and the gold acquisition/reward policy during implementation rather than assuming them now.
+- [ ] Replace automatic case prizes for this new arena with a villager trading post offering gun-skin attachments, knife-skin attachments, and cases for gold nuggets. Award **5 gold nuggets to the winner and 1 to the loser per completed match**, not per kill. Set shop prices against that earning rate: cases cheaper, individual skins expensive; exact prices remain to be chosen.
 - [ ] Keep the arena outdoors/open to the sky unless the selected Workshop map is indoors. Light the arena, lobby, and trading area properly for visibility and to prevent unwanted mob spawning.
 - [ ] No spectator villager stands, decorative crowds, or similar additions; villagers are for the trading post only.
 

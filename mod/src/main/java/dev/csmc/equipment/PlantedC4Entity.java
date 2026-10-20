@@ -69,9 +69,9 @@ public final class PlantedC4Entity extends Entity {
     /** Blast radius in blocks; nothing is harmed beyond it. */
     public static final double RADIUS = 8.0;
 
-    /** Peak blast in CS damage (CS's default bomb damage); converted with {@link Ballistics#CS_TO_MC_HEALTH}. */
+    /** Adaptation value: peak blast in CS-scale damage units, converted with {@link Ballistics#CS_TO_MC_HEALTH}. */
     static final double CS_PEAK_DAMAGE = 500.0;
-    /** Gaussian width: CS uses radius/3, so the radius is the 3-sigma point. */
+    /** Adaptation value: gaussian width chosen so {@link #RADIUS} is the 3-sigma point. */
     static final double SIGMA = RADIUS / 3.0;
     /** Slowest beep gap (start of the fuse) and fastest (last moments). */
     static final int BEEP_SLOWEST_TICKS = 20;
@@ -122,10 +122,10 @@ public final class PlantedC4Entity extends Entity {
     }
 
     /**
-     * Health removed at {@code distance} blocks before exposure. Adapted from CS's bomb falloff (a gaussian
-     * {@code damage * exp(-d^2 / (2 * sigma^2))} with sigma = radius / 3) onto Minecraft scale: {@link #RADIUS}
-     * blocks instead of CS units, {@link #CS_PEAK_DAMAGE} CS damage times {@link Ballistics#CS_TO_MC_HEALTH}, and
-     * an explicit cut to 0 beyond the radius. Not an exact reproduction of any CS version's numbers.
+     * Health removed at {@code distance} blocks before exposure: a CS-style gaussian falloff
+     * {@code CS_PEAK_DAMAGE * exp(-d^2 / (2 * SIGMA^2))} in CS-scale units, times
+     * {@link Ballistics#CS_TO_MC_HEALTH}, cut to 0 beyond {@link #RADIUS}. The peak, width and radius are this
+     * mod's adaptation values, not a claim about any CS version's exact numbers.
      */
     public static double damageAt(double distance) {
         return csDamageAt(distance) * Ballistics.CS_TO_MC_HEALTH;
@@ -200,7 +200,11 @@ public final class PlantedC4Entity extends Entity {
     @Override
     public void tick() {
         super.tick();
-        if (!(level() instanceof ServerLevel level) || isRemoved() || detonated || isDefused()) {
+        if (!(level() instanceof ServerLevel level) || isRemoved()) {
+            return;
+        }
+        if (detonated || isDefused()) {
+            discard(); // terminal state (e.g. loaded from NBT): never linger as an inert ghost
             return;
         }
         if (defuserId != null) {

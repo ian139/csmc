@@ -100,8 +100,7 @@ public final class EquipmentSystem {
                 || !level.getBlockState(hit.getBlockPos()).isFaceSturdy(level, hit.getBlockPos(), Direction.UP)
                 || !level.getBlockState(hit.getBlockPos().above()).getCollisionShape(level, hit.getBlockPos().above()).isEmpty()
                 || !level.getWorldBorder().isWithinBounds(hit.getBlockPos())
-                || !level.mayInteract(player, hit.getBlockPos())
-                || player.distanceToSqr(hit.getLocation()) > Math.pow(player.blockInteractionRange() + 1, 2)) {
+                || !level.mayInteract(player, hit.getBlockPos())) {
             return null;
         }
         return hit;
@@ -109,12 +108,13 @@ public final class EquipmentSystem {
 
     public static boolean startDefuse(ServerPlayer player, PlantedC4Entity bomb) {
         if (!eligible(player) || bomb.level() != player.level() || bomb.isRemoved() || bomb.isDefused()
-                || player.distanceToSqr(bomb) > Math.pow(player.entityInteractionRange(), 2)
-                || !player.hasLineOfSight(bomb)) { return false; }
+                || !bomb.canDefuse(player)) { return false; }
         Session existing = SESSIONS.get(player.getUUID());
         if (existing != null && existing.bomb == bomb) {
             existing.heartbeat = player.serverLevel().getGameTime();
-            return true;
+            if (bomb.startDefuse(player)) { return true; }
+            cancel(player);
+            return false;
         }
         cancel(player);
         Session session = new Session(player, InteractionHand.MAIN_HAND, null, bomb);

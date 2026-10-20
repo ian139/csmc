@@ -124,7 +124,9 @@ public class EquipmentClipChooserTest {
         plan(chooser, "draw", 0, -1, 0);
         assertTrue(plan.isEmpty());
         plan(chooser, "use", 3f, -1, 0);
-        assertTrue(plan.isEmpty());
+        assertEquals(1, plan.size());
+        assertEquals("inject", plan.clip(0));
+        assertEquals(3f, plan.total(), 1e-6);
         assertEquals("idle", chooser.idle(0, -1));
         plan(chooser, "inspect", 0, -1, 0);
         assertTrue(plan.isEmpty());

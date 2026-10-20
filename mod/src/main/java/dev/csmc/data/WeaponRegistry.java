@@ -2,31 +2,33 @@ package dev.csmc.data;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
 import dev.csmc.CsmcMod;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.fabricmc.fabric.api.resource.IdentifiableResourceReloadListener;
 import net.fabricmc.fabric.api.resource.ResourceManagerHelper;
+import net.minecraft.resources.FileToIdConverter;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.SimpleJsonResourceReloadListener;
+import net.minecraft.server.packs.resources.SimplePreparableReloadListener;
 import net.minecraft.util.profiling.ProfilerFiller;
 import org.slf4j.Logger;
 
 /**
- * Server-side weapon definitions from {@code data/<namespace>/weapons/**.json}, overlaid with
- * the user's local {@code ~/.csmc/cache/data/weapons.vdata} on startup and every datapack reload.
+ * Server-side weapon definitions. Layers, lowest first: generated class placeholders, datapack
+ * {@code data/<namespace>/weapons/**.json}, the user's local {@code ~/.csmc/cache/data/weapons.vdata}
+ * ({@link Cs2WeaponImporter}), then authored balance overrides from {@code data/<namespace>/weapon_balance/}
+ * ({@link WeaponBalance}). Rebuilt on startup and every datapack reload ({@code /reload}).
  *
  * <p>Bundled definitions are self-authored approximations. Invalid datapack definitions retain the
  * previous snapshot. An absent or unreadable local export keeps the datapack definitions; malformed
- * imported weapons are logged and individually retain their datapack fallback when available.
+ * imported weapons are logged and individually retain their datapack fallback when available. Malformed
+ * balance overrides are logged and ignored individually; they never reject the reload.
  */
 public final class WeaponRegistry {
     private static final Logger LOGGER = LogUtils.getLogger();
@@ -37,6 +39,8 @@ public final class WeaponRegistry {
 
     private static volatile Map<ResourceLocation, WeaponData> weapons = Map.of();
     private static volatile List<String> lastErrors = List.of();
+    private static volatile List<String> lastBalanceErrors = List.of();
+    private static volatile Set<ResourceLocation> balanced = Set.of();
     private static boolean registered;
 
     private WeaponRegistry() {}
@@ -56,6 +60,16 @@ public final class WeaponRegistry {
         return lastErrors;
     }
 
+    /** Rejected balance override files from the most recent installed reload; empty when all applied. */
+    public static List<String> lastBalanceErrors() {
+        return lastBalanceErrors;
+    }
+
+    /** Weapons whose balance override was applied by the most recent installed reload. */
+    public static java.util.Set<ResourceLocation> balanced() {
+        return balanced;
+    }
+
     /** Registers the weapon and {@link MaterialTable} SERVER_DATA reload listeners. Idempotent. */
     public static synchronized void register() {
         if (registered) {
@@ -67,92 +81,67 @@ public final class WeaponRegistry {
     }
 
     /**
-     * Validates every entry and installs them atomically.
+     * Builds and installs every layer atomically.
      *
-     * @return true if the registry was replaced; false if any entry failed (previous registry kept)
+     * @return true if the registry was replaced; false if any datapack definition failed (previous registry kept)
      */
-    static boolean apply(Map<ResourceLocation, JsonElement> files) {
-        Map<ResourceLocation, JsonElement> definitions = new LinkedHashMap<>();
-        for (String id : CsmcMod.FIREARM_IDS) {
-            definitions.put(CsmcMod.id(id), WeaponPlaceholders.create(id));
-        }
-        definitions.putAll(files);
-        Map<ResourceLocation, WeaponData> parsed = new LinkedHashMap<>();
-        List<String> errors = new ArrayList<>();
-        for (Map.Entry<ResourceLocation, JsonElement> file : definitions.entrySet()) {
-            try {
-                parsed.put(file.getKey(), WeaponData.fromJson(file.getKey(), file.getValue()));
-            } catch (RuntimeException e) {
-                errors.add(file.getKey() + ": " + e.getMessage());
-            }
-        }
-        if (!errors.isEmpty()) {
-            lastErrors = List.copyOf(errors);
-            for (String error : errors) {
+    static boolean apply(Map<ResourceLocation, JsonElement> files, Map<ResourceLocation, String> balanceFiles) {
+        WeaponLayers.Build build = WeaponLayers.build(CsmcMod.FIREARM_IDS, files, balanceFiles,
+                CachePaths.root().resolve("data/weapons.vdata"));
+        if (build.weapons() == null) {
+            lastErrors = build.errors();
+            for (String error : build.errors()) {
                 LOGGER.error("[csmc] Invalid weapon definition {}", error);
             }
-            LOGGER.error("[csmc] Rejected weapon reload ({} invalid of {} files); keeping previous {} weapons{}",
-                    errors.size(), definitions.size(), weapons.size(),
+            LOGGER.error("[csmc] Rejected weapon reload ({} invalid files); keeping previous {} weapons{}",
+                    build.errors().size(), weapons.size(),
                     weapons.isEmpty() ? " — WEAPON REGISTRY IS EMPTY, guns will not fire" : "");
             return false;
         }
-        // Only real datapack files count as authored; generated placeholders are the importer's own base.
-        importCachedWeapons(files, parsed);
-        weapons = Map.copyOf(parsed);
+        weapons = build.weapons();
         lastErrors = List.of();
-        if (parsed.isEmpty()) {
+        lastBalanceErrors = build.balanceErrors();
+        balanced = build.balanced();
+        if (weapons.isEmpty()) {
             LOGGER.error("[csmc] No weapon definitions found under data/*/{}/ — weapon registry is empty", DIRECTORY);
         } else {
-            LOGGER.info("[csmc] Loaded {} weapons: {}", parsed.size(), parsed.keySet());
+            LOGGER.info("[csmc] Loaded {} weapons ({} balance overrides): {}", weapons.size(), balanced.size(),
+                    weapons.keySet());
         }
         return true;
     }
 
-    private static void importCachedWeapons(
-            Map<ResourceLocation, JsonElement> files, Map<ResourceLocation, WeaponData> parsed) {
-        Path file = CachePaths.root().resolve("data/weapons.vdata");
-        if (!Files.isRegularFile(file)) {
-            LOGGER.info("[csmc] No local CS2 weapons export at {}; using self-authored datapack defaults", file);
-            return;
-        }
-        Map<String, JsonObject> authored = new LinkedHashMap<>();
-        files.forEach((id, json) -> {
-            if (id.getNamespace().equals("csmc") && json.isJsonObject()) {
-                authored.put(id.getPath(), json.getAsJsonObject());
-            }
-        });
-        List<String> imported = new ArrayList<>();
-        try {
-            for (Map.Entry<String, JsonObject> entry : Cs2WeaponImporter.load(file, authored).entrySet()) {
-                try {
-                    ResourceLocation id = CsmcMod.id(entry.getKey());
-                    parsed.put(id, WeaponData.fromJson(id, entry.getValue()));
-                    imported.add(entry.getKey());
-                } catch (RuntimeException e) {
-                    LOGGER.warn("[csmc] Invalid imported weapon {}: {}; keeping datapack fallback if present",
-                            entry.getKey(), e.getMessage());
-                }
-            }
-            LOGGER.info("[csmc] Imported {} CS2 weapons from {}: {}", imported.size(), file, imported);
-        } catch (java.io.IOException | RuntimeException e) {
-            LOGGER.warn("[csmc] Cannot import local CS2 weapons from {}; using datapack defaults: {}",
-                    file, e.getMessage());
-        }
-    }
+    private record Prepared(Map<ResourceLocation, JsonElement> weapons, Map<ResourceLocation, String> balance) {}
 
-    private static final class Listener extends SimpleJsonResourceReloadListener implements IdentifiableResourceReloadListener {
-        Listener() {
-            super(GSON, DIRECTORY);
-        }
-
+    private static final class Listener extends SimplePreparableReloadListener<Prepared>
+            implements IdentifiableResourceReloadListener {
         @Override
         public ResourceLocation getFabricId() {
             return LISTENER_ID;
         }
 
         @Override
-        protected void apply(Map<ResourceLocation, JsonElement> files, ResourceManager manager, ProfilerFiller profiler) {
-            WeaponRegistry.apply(files);
+        protected Prepared prepare(ResourceManager manager, ProfilerFiller profiler) {
+            Map<ResourceLocation, JsonElement> weapons = new HashMap<>();
+            SimpleJsonResourceReloadListener.scanDirectory(manager, DIRECTORY, GSON, weapons);
+            // Raw text: WeaponBalance parses strictly (vanilla scanning accepts trailing content).
+            Map<ResourceLocation, String> balance = new HashMap<>();
+            FileToIdConverter converter = FileToIdConverter.json(WeaponBalance.DIRECTORY);
+            converter.listMatchingResources(manager).forEach((file, resource) -> {
+                ResourceLocation id = converter.fileToId(file);
+                try (var reader = resource.openAsReader()) {
+                    balance.put(id, reader.lines().collect(java.util.stream.Collectors.joining("\n")));
+                } catch (java.io.IOException | java.io.UncheckedIOException e) {
+                    LOGGER.warn("[csmc] Cannot read weapon balance override {}: {}", file, e.getMessage());
+                    balance.put(id, ""); // reported and ignored as malformed by WeaponBalance
+                }
+            });
+            return new Prepared(weapons, balance);
+        }
+
+        @Override
+        protected void apply(Prepared prepared, ResourceManager manager, ProfilerFiller profiler) {
+            WeaponRegistry.apply(prepared.weapons(), prepared.balance());
         }
     }
 }

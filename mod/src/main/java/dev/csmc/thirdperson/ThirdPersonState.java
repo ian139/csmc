@@ -12,6 +12,7 @@ public final class ThirdPersonState implements ModInitializer {
     @Override
     public void onInitialize() {
         PayloadTypeRegistry.playS2C().register(PlayerActionStatePayload.TYPE, PlayerActionStatePayload.STREAM_CODEC);
+        GrenadePrime.initialize();
     }
 
     /** Sends {@code kind/value} for {@code actor} to every player tracking it (not the actor itself). */

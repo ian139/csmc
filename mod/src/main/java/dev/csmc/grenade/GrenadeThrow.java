@@ -3,6 +3,7 @@ package dev.csmc.grenade;
 import dev.csmc.data.WeaponData;
 import dev.csmc.item.GrenadeItem;
 import dev.csmc.network.GrenadeThrowPayload;
+import dev.csmc.thirdperson.GrenadePrime;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -123,6 +124,7 @@ public final class GrenadeThrow {
         }
         player.awardStat(Stats.ITEM_USED.get(item));
         stack.consume(1, player);
+        GrenadePrime.thrown(player, request.strength());
         return grenade;
     }
 

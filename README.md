@@ -1,8 +1,37 @@
+<div align="center">
+
 # CSMC
 
-CSMC brings Counter-Strike gameplay to Minecraft 1.21.1 (Fabric): CS2 weapons, knives, grenades, equipment, skins and
-gloves, CS-style movement and surfing, and ready-made arenas, for LAN play and dedicated servers. Gameplay is
-server-authoritative, and every player's models, sounds and data come from their **own** CS2 install.
+**Counter-Strike gameplay. Minecraft worlds.**
+
+[![Minecraft 1.21.1](https://img.shields.io/badge/Minecraft-1.21.1-62a447?style=flat-square)](#requirements)
+[![Fabric](https://img.shields.io/badge/Loader-Fabric-dbcca8?style=flat-square)](#requirements)
+[![Java 21](https://img.shields.io/badge/Java-21-e78b35?style=flat-square)](#requirements)
+
+[Install](docs/install.md) · [Gameplay](docs/gameplay.md) · [Host a server](docs/server.md) · [Documentation](#documentation)
+
+<a href="docs/gallery.md"><img src="docs/images/hero-butterfly-fade-amphibious.webp" alt="Butterfly Knife Fade and Sport Gloves Amphibious in Minecraft" width="1200" /></a>
+
+</div>
+
+CSMC brings CS2 weapons, knives, grenades, equipment, skins and gloves, CS-style movement and surfing, and ready-made
+arenas to Minecraft 1.21.1 (Fabric), for LAN play and dedicated servers. Gameplay is server-authoritative, and each
+player supplies their own locally exported CS2 assets.
+
+## Screenshot gallery
+
+[In-game gallery](docs/gallery.md) · [Crafting gallery](docs/crafting-gallery.md) · [Item catalogue](docs/item-catalogue.md)
+
+<table>
+<tr>
+<td><a href="docs/gallery.md"><img src="docs/images/ak-redline-pve.webp" alt="AK-47 Redline in the PvE arena" width="360" /></a></td>
+<td><a href="docs/gallery.md"><img src="docs/images/awp-asiimov-ridge.webp" alt="AWP Asiimov on a ridge" width="360" /></a></td>
+<td><a href="docs/gallery.md"><img src="docs/images/karambit-doppler-workshop.webp" alt="Karambit Doppler in the Workshop arena" width="360" /></a></td>
+</tr>
+</table>
+
+<sub>Screenshot shader credit: [Complementary Reimagined](https://www.complementary.dev/reimagined/).
+Shaders are optional, client-only, and not distributed with CSMC.</sub>
 
 ## Features
 
@@ -19,9 +48,10 @@ See [docs/gameplay.md](docs/gameplay.md) for controls and details.
 
 ## Legal model
 
-This repository contains **no Valve assets**. Each player exports models, sounds and data from their **own** Counter-Strike 2
-install with the bundled tool (`tools/export-cs2-assets`) into `~/.csmc/cache`, for personal use only. Exports are never
-committed or shared. When the cache is absent, CSMC falls back to vanilla placeholder items and sounds.
+CSMC does not bundle Valve-exported models, textures or sounds. Repository screenshots depict rendered Minecraft
+and Valve content. Each player exports models, textures, sounds and data from their **own** Counter-Strike 2 install
+with the bundled tool (`tools/export-cs2-assets`) into `~/.csmc/cache`. Exported files are not committed or distributed
+with CSMC. When the cache is absent, CSMC falls back to vanilla placeholder items and sounds.
 
 The Workshop 1v1 arena's geometry is derived from the GPL-2.0 `am_grass2` map source; its license text and attribution
 are in [`tools/licenses/am_grass2-GPL-2.0.txt`](tools/licenses/am_grass2-GPL-2.0.txt).

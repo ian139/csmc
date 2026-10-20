@@ -8,10 +8,18 @@ import dev.csmc.grenade.GrenadeEffects;
 import dev.csmc.item.C4Item;
 import dev.csmc.item.HealthshotItem;
 import dev.csmc.network.EquipmentActionPayload;
+import dev.csmc.network.EquipmentEventPayload;
 import io.netty.channel.embedded.EmbeddedChannel;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import net.fabricmc.fabric.api.gametest.v1.FabricGameTest;
+import net.fabricmc.fabric.impl.networking.AbstractChanneledNetworkAddon;
+import net.fabricmc.fabric.impl.networking.server.ServerNetworkingImpl;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -20,6 +28,9 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
+import net.minecraft.network.syncher.SynchedEntityData;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -34,13 +45,19 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.monster.Husk;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.TrapDoorBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.PlayerTeam;
 
@@ -222,7 +239,7 @@ public final class EquipmentGameTests implements FabricGameTest {
         EquipmentSystem.handle(player, action("start", -1, 6));
         helper.assertTrue(!player.isUsingItem(), "replayed start ignored");
         EquipmentSystem.handle(player, action("start", -1, 7));
-        helper.assertTrue(player.isUsingItem(), "fresh start accepted");
+        helper.assertTrue(!player.isUsingItem(), "fresh restart waits until the next server tick");
         helper.assertValueEqual(player.getMainHandItem().getCount(), 3, "packets alone consume nothing");
 
         int[] sequence = {7};
@@ -234,17 +251,21 @@ public final class EquipmentGameTests implements FabricGameTest {
             EquipmentSystem.handle(player, action("start", -1, sequence[0]));
             EquipmentSystem.startUse(player, InteractionHand.MAIN_HAND);
         });
-        helper.runAfterDelay(HealthshotItem.USE_TICKS - MARGIN, () -> {
+        helper.runAfterDelay(1, () -> {
+            EquipmentSystem.handle(player, action("start", -1, ++sequence[0]));
+            helper.assertTrue(player.isUsingItem(), "fresh starts accepted on the next tick");
+        });
+        helper.runAfterDelay(1 + HealthshotItem.USE_TICKS - MARGIN, () -> {
             EquipmentSystem.tick(player);
             helper.assertValueEqual(player.getHealth(), 4.0F, "spam cannot finish the inject early");
             helper.assertValueEqual(player.getMainHandItem().getCount(), 3, "spam consumes nothing early");
         });
-        helper.runAfterDelay(HealthshotItem.USE_TICKS + MARGIN, () -> {
+        helper.runAfterDelay(1 + HealthshotItem.USE_TICKS + MARGIN, () -> {
             EquipmentSystem.tick(player);
             helper.assertValueEqual(player.getHealth(), 14.0F, "spam does not reset the clock: healed on time");
             helper.assertValueEqual(player.getMainHandItem().getCount(), 2, "exactly one consumed");
         });
-        helper.runAfterDelay(HealthshotItem.USE_TICKS + 3 * MARGIN, () -> {
+        helper.runAfterDelay(1 + HealthshotItem.USE_TICKS + 3 * MARGIN, () -> {
             try {
                 EquipmentSystem.tick(player);
                 helper.assertValueEqual(player.getHealth(), 14.0F, "spam after completion heals nothing more");
@@ -371,6 +392,71 @@ public final class EquipmentGameTests implements FabricGameTest {
             } finally {
                 bombs(helper).forEach(Entity::discard);
                 players.forEach(EquipmentGameTests::remove);
+            }
+        });
+    }
+
+    /**
+     * The plant lands where the server last validated the aim, not where it was first aimed: after retreating to
+     * near block reach and re-aiming at the near edge of the same support block, the first aim point is out of
+     * reach. A completed plant must sit at the final validated hit (reachable, unobstructed); refusing the plant
+     * is also acceptable, but never planting at the stale first point.
+     */
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE, timeoutTicks = 100)
+    public void c4PlantLandsAtTheFinalValidatedAimNotTheFirst(GameTestHelper helper) {
+        floor(helper);
+        ServerPlayer player = player(helper, "eq_pl_reach", GameType.SURVIVAL, new Vec3(5.0, 1.0, 3.5));
+        holdInSlot(player, 0, new ItemStack(EquipmentRegistry.C4));
+        BlockPos support = helper.absolutePos(new BlockPos(7, 0, 3));
+        Vec3 farEdge = helper.absoluteVec(new Vec3(7.7, 1.0, 3.5));
+        Vec3 nearEdge = helper.absoluteVec(new Vec3(7.1, 1.0, 3.5));
+        aimAt(player, farEdge);
+        BlockHitResult first = EquipmentSystem.plantingTarget(player);
+        helper.assertTrue(first != null, "far edge of the support is a planting target");
+        helper.assertValueEqual(first.getBlockPos(), support, "first aim support block");
+        helper.assertTrue(first.getLocation().distanceTo(farEdge) < 0.05, "first aim at the far edge: " + first.getLocation());
+        helper.assertTrue(EquipmentSystem.startUse(player, InteractionHand.MAIN_HAND), "plant accepted");
+        helper.runAfterDelay(10, () -> {
+            // Retreat and re-aim atomically (between server ticks) at the near edge of the same support block.
+            place(helper, player, new Vec3(3.2, 1.0, 3.5));
+            aimAt(player, nearEdge);
+            BlockHitResult retreat = EquipmentSystem.plantingTarget(player);
+            helper.assertTrue(retreat != null, "near edge is a planting target after the retreat");
+            helper.assertValueEqual(retreat.getBlockPos(), support, "re-aimed at the same support block");
+            helper.assertTrue(retreat.getLocation().distanceTo(nearEdge) < 0.05, "re-aimed at the near edge");
+            Vec3 eye = player.getEyePosition();
+            double range = player.blockInteractionRange();
+            helper.assertTrue(eye.distanceTo(retreat.getLocation()) < range - 0.2,
+                    "fixture: near edge within block reach: " + eye.distanceTo(retreat.getLocation()));
+            helper.assertTrue(eye.distanceTo(first.getLocation()) > range + 0.2,
+                    "fixture: first aim point now beyond block reach: " + eye.distanceTo(first.getLocation()));
+        });
+        helper.runAfterDelay(C4Item.PLANT_TICKS + MARGIN, () -> {
+            try {
+                EquipmentSystem.tick(player);
+                helper.assertTrue(!player.isUsingItem(), "plant use ended");
+                List<PlantedC4Entity> bombs = bombs(helper);
+                if (bombs.isEmpty()) {
+                    helper.assertValueEqual(player.getMainHandItem().getCount(), 1, "refused plant keeps the C4");
+                } else {
+                    helper.assertValueEqual(bombs.size(), 1, "at most one bomb planted");
+                    Vec3 bomb = bombs.get(0).position();
+                    Vec3 eye = player.getEyePosition();
+                    BlockHitResult last = EquipmentSystem.plantingTarget(player);
+                    helper.assertTrue(last != null, "final aim still validated");
+                    helper.assertTrue(bomb.distanceTo(first.getLocation()) > 0.3, "not planted at the stale first aim: " + bomb);
+                    helper.assertTrue(bomb.distanceTo(last.getLocation()) < 0.05,
+                            "planted at the final validated hit " + last.getLocation() + ", got " + bomb);
+                    helper.assertTrue(eye.distanceTo(bomb) <= player.blockInteractionRange(),
+                            "planted within block reach: " + eye.distanceTo(bomb));
+                    helper.assertTrue(helper.getLevel().clip(new ClipContext(eye, bomb, ClipContext.Block.COLLIDER,
+                            ClipContext.Fluid.NONE, player)).getType() == HitResult.Type.MISS, "planted spot unobstructed");
+                    helper.assertTrue(player.getMainHandItem().isEmpty(), "C4 consumed on plant");
+                }
+                helper.succeed();
+            } finally {
+                bombs(helper).forEach(Entity::discard);
+                remove(player);
             }
         });
     }
@@ -708,10 +794,12 @@ public final class EquipmentGameTests implements FabricGameTest {
         defuser.getInventory().setItem(8, new ItemStack(EquipmentRegistry.DEFUSE_KIT));
         Lease lease = new Lease(helper, defuser, bomb);
         lease.send();
+        helper.assertTrue(syncedUuids(bomb).contains(defuser.getUUID()), "defuser identity synced to clients");
         helper.runAfterDelay(20, () -> {
             helper.assertTrue(bomb.getDefuseTicks() >= 20 - MARGIN, "progress before cancel: " + bomb.getDefuseTicks());
             lease.cancel();
             assertReset(helper, bomb, defuser, "explicit cancel");
+            helper.assertTrue(syncedUuids(bomb).isEmpty(), "cancel clears the synced defuser identity");
         });
         helper.runAfterDelay(40, () -> {
             assertRestarted(helper, bomb, defuser, 40 - 20, "heartbeat after cancel");
@@ -863,6 +951,151 @@ public final class EquipmentGameTests implements FabricGameTest {
         });
     }
 
+    /**
+     * The defuse aim box is forgiving, but sight must reach the bomb itself. A thin panel (vertical open trapdoor;
+     * closed door) wholly in front of the bomb body blocks starting and progressing a defuse, even where the
+     * inflated aim box protrudes in front of the panel and even with the eye inside the aim box. With the cover
+     * removed, an aim that hits only the inflated box (misses the body) still defuses.
+     */
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE, timeoutTicks = 80)
+    public void defuseNeedsLineOfSightToTheBombBehindThinCover(GameTestHelper helper) {
+        floor(helper);
+        ServerPlayer owner = player(helper, "eq_los_own", GameType.SURVIVAL, new Vec3(0.5, 1.0, 0.5));
+        BlockState trapdoor = thinPanel(helper, facing -> Blocks.OAK_TRAPDOOR.defaultBlockState()
+                .setValue(TrapDoorBlock.FACING, facing).setValue(TrapDoorBlock.OPEN, true));
+        BlockState door = thinPanel(helper, facing -> Blocks.OAK_DOOR.defaultBlockState()
+                .setValue(DoorBlock.FACING, facing).setValue(DoorBlock.OPEN, false));
+        // Vertical trapdoor floating at bomb height; a closed door whose upper half covers its bomb.
+        helper.setBlock(new BlockPos(1, 2, 4), trapdoor);
+        helper.setBlock(new BlockPos(5, 1, 4), door.setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER));
+        helper.setBlock(new BlockPos(5, 2, 4), door.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER));
+        List<CoverLane> lanes = List.of(
+                coverLane(helper, owner, "eq_los_trap", 1, trapdoor),
+                coverLane(helper, owner, "eq_los_door", 5, door));
+        int uncovered = 3 * HEARTBEAT_TICKS;
+        helper.runAfterDelay(uncovered, () -> {
+            for (CoverLane lane : lanes) {
+                assertReset(helper, lane.bomb(), lane.defuser(), lane.name() + ": heartbeats behind cover");
+                helper.assertTrue(!EquipmentSystem.isDefusing(lane.defuser(), lane.bomb()), lane.name() + ": no session");
+            }
+            helper.setBlock(new BlockPos(1, 2, 4), Blocks.AIR);
+            helper.setBlock(new BlockPos(5, 2, 4), Blocks.AIR);
+            helper.setBlock(new BlockPos(5, 1, 4), Blocks.AIR);
+            for (CoverLane lane : lanes) {
+                ServerPlayer defuser = lane.defuser();
+                aimAt(defuser, lane.tolerantAim());
+                Vec3 eye = defuser.getEyePosition();
+                Vec3 end = eye.add(defuser.getViewVector(1.0F).scale(defuser.entityInteractionRange()));
+                helper.assertTrue(lane.bomb().getBoundingBox().clip(eye, end).isEmpty()
+                        && lane.bomb().getBoundingBox().inflate(PlantedC4Entity.AIM_INFLATE).clip(eye, end).isPresent(),
+                        lane.name() + ": fixture aim hits only the forgiving aim box");
+                helper.assertTrue(lane.bomb().canDefuse(defuser), lane.name() + ": clear sight keeps the aim tolerance");
+                lane.lease().send();
+                helper.assertValueEqual(lane.bomb().getDefuserId(), defuser.getUUID(), lane.name() + ": defuse starts");
+            }
+        });
+        helper.runAfterDelay(uncovered + 20, () -> {
+            try {
+                for (CoverLane lane : lanes) {
+                    helper.assertTrue(EquipmentSystem.isDefusing(lane.defuser(), lane.bomb()), lane.name() + ": session active");
+                    int ticks = lane.bomb().getDefuseTicks();
+                    helper.assertTrue(ticks >= 20 - HEARTBEAT_TICKS - MARGIN, lane.name() + ": defuse progresses: " + ticks);
+                }
+                helper.succeed();
+            } finally {
+                for (CoverLane lane : lanes) {
+                    lane.lease().active = false;
+                    remove(lane.defuser());
+                }
+                bombs(helper).forEach(Entity::discard);
+                remove(owner);
+            }
+        });
+    }
+
+    /**
+     * A client alternating fresh start/cancel actions many times per tick cannot flood observers: each actor causes
+     * at most one start and one cancel transition event per tick, with nothing backlogged into later ticks. Each
+     * cancel still stops the use or defuse at once; on the next tick a legitimate start is accepted and defuse lease
+     * renewals keep the clock running.
+     */
+    @GameTest(template = FabricGameTest.EMPTY_STRUCTURE, timeoutTicks = 100)
+    public void startCancelSpamBoundsTransitionEventsPerTick(GameTestHelper helper) {
+        floor(helper);
+        Observer observer = observer(helper, "eq_flip_hs", new Vec3(1.5, 1.0, 1.5));
+        ServerPlayer user = observer.player();
+        holdInSlot(user, 0, new ItemStack(EquipmentRegistry.HEALTHSHOT, 3));
+        user.setHealth(4.0F);
+        ServerPlayer owner = player(helper, "eq_flip_own", GameType.SURVIVAL, new Vec3(0.5, 1.0, 0.5));
+        PlantedC4Entity bomb = plant(helper, owner);
+        ServerPlayer defuser = defuser(helper, "eq_flip_def", new Vec3(3.5, 1.0, 2.0), bomb);
+        observer.drain();
+        int spamTicks = 10;
+        int pairs = 8;
+        int restart = spamTicks + 1;
+        int end = restart + 2 * EquipmentSystem.DEFUSE_LEASE_TICKS + HEARTBEAT_TICKS;
+        int[] tick = {0};
+        int[] sequences = {0, 0};
+        int[] quiet = {0, 0};
+        long[] restartedAt = {0L};
+        helper.onEachTick(() -> {
+            int t = ++tick[0];
+            if (t > end) {
+                return;
+            }
+            List<EquipmentEventPayload> sent = observer.drain();
+            int userTransitions = transitions(sent, user.getId(), "start", "cancel");
+            int bombTransitions = transitions(sent, bomb.getId(), "disarm_start", "cancel");
+            helper.assertTrue(userTransitions <= 2, "tick " + t + ": healthshot transitions " + userTransitions);
+            helper.assertTrue(bombTransitions <= 2, "tick " + t + ": defuse transitions " + bombTransitions);
+            if (t > restart) {
+                quiet[0] += userTransitions;
+                quiet[1] += bombTransitions;
+            }
+            if (t <= spamTicks) {
+                for (int i = 0; i < pairs; i++) {
+                    EquipmentSystem.handle(user, action("start", -1, ++sequences[0]));
+                    EquipmentSystem.handle(user, action("cancel", -1, ++sequences[0]));
+                    helper.assertTrue(!user.isUsingItem(), "tick " + t + ": cancel stops the use at once");
+                    EquipmentSystem.handle(defuser, action("start", bomb.getId(), ++sequences[1]));
+                    EquipmentSystem.handle(defuser, action("cancel", bomb.getId(), ++sequences[1]));
+                    helper.assertTrue(bomb.getDefuserId() == null && bomb.getDefuseTicks() == 0
+                            && !EquipmentSystem.isDefusing(defuser, bomb), "tick " + t + ": cancel stops the defuse at once");
+                }
+            } else if (t == restart) {
+                EquipmentSystem.handle(user, action("start", -1, ++sequences[0]));
+                helper.assertTrue(user.isUsingItem(), "next-tick start after the spam is accepted");
+                EquipmentSystem.handle(defuser, action("start", bomb.getId(), ++sequences[1]));
+                helper.assertValueEqual(bomb.getDefuserId(), defuser.getUUID(), "next-tick defuse start is accepted");
+                helper.assertTrue(EquipmentSystem.isDefusing(defuser, bomb), "defuse session active");
+                restartedAt[0] = helper.getLevel().getGameTime();
+            } else if (t < end) {
+                if ((t - restart) % HEARTBEAT_TICKS == 0) {
+                    EquipmentSystem.handle(defuser, action("start", bomb.getId(), ++sequences[1])); // lease renewal
+                }
+            } else {
+                try {
+                    helper.assertTrue(quiet[0] <= 1, "no backlog: healthshot transitions after the spam " + quiet[0]);
+                    helper.assertTrue(quiet[1] <= 1, "no backlog: defuse transitions after the spam " + quiet[1]);
+                    helper.assertTrue(user.isUsingItem(), "legitimate use survives");
+                    helper.assertValueEqual(user.getHealth(), 4.0F, "spam healed nothing");
+                    helper.assertValueEqual(user.getMainHandItem().getCount(), 3, "spam consumed nothing");
+                    helper.assertTrue(EquipmentSystem.isDefusing(defuser, bomb), "renewed lease keeps the session");
+                    long elapsed = helper.getLevel().getGameTime() - restartedAt[0];
+                    int ticks = bomb.getDefuseTicks();
+                    helper.assertTrue(ticks >= elapsed - MARGIN && ticks <= elapsed + 1,
+                            "renewals never restart the defuse clock: " + ticks + " over " + elapsed);
+                    helper.succeed();
+                } finally {
+                    bombs(helper).forEach(Entity::discard);
+                    remove(user);
+                    remove(defuser);
+                    remove(owner);
+                }
+            }
+        });
+    }
+
     // ---------------------------------------------------------------- Helpers
 
     /** The client's defuse lease: a fresh-sequence "start" for the bomb every {@link #HEARTBEAT_TICKS} while active. */
@@ -889,6 +1122,135 @@ public final class EquipmentGameTests implements FabricGameTest {
         void cancel() {
             EquipmentSystem.handle(player, action("cancel", bomb.getId(), ++sequence));
         }
+    }
+
+    /** Two cover lanes share this shape: bomb wholly behind a thin panel at cell (x, 2, 4), defuser in front. */
+    private record CoverLane(String name, PlantedC4Entity bomb, ServerPlayer defuser, Lease lease, Vec3 tolerantAim) {}
+
+    /**
+     * Plants a bomb 0.02 behind the panel's far face (so its aim box protrudes in front of the panel) and checks
+     * that a defuser in front is refused both aiming through the protruding aim box and with its eye inside it.
+     * Leaves the defuser aiming at the bomb centre with a running lease.
+     */
+    private static CoverLane coverLane(GameTestHelper helper, ServerPlayer owner, String name, int x, BlockState panel) {
+        AABB shape = panel.getCollisionShape(helper.getLevel(), BlockPos.ZERO).bounds();
+        Vec3 cell = helper.absoluteVec(new Vec3(x, 2.0, 4.0));
+        double panelNear = cell.z + shape.minZ;
+        double panelFar = cell.z + shape.maxZ;
+        double half = EquipmentRegistry.PLANTED_C4.getWidth() / 2.0;
+        PlantedC4Entity bomb = PlantedC4Entity.plant(helper.getLevel(), owner,
+                new Vec3(cell.x + 0.5, cell.y + 0.42, panelFar + 0.02 + half));
+        helper.assertTrue(bomb != null, name + ": bomb planted behind the panel");
+        AABB body = bomb.getBoundingBox();
+        AABB aimBox = body.inflate(PlantedC4Entity.AIM_INFLATE);
+        helper.assertTrue(body.minZ > panelFar, name + ": fixture: body wholly behind the panel");
+        helper.assertTrue(aimBox.minZ < panelNear, name + ": fixture: aim box protrudes in front of the panel");
+        double front = 4.0 + (aimBox.minZ - cell.z);
+        Vec3 far = new Vec3(x + 0.5, 1.0, front - 1.0);
+        ServerPlayer defuser = player(helper, name, GameType.SURVIVAL, far);
+        defuser.getInventory().clearContent();
+        defuser.getInventory().selected = 0;
+        Vec3 centre = body.getCenter();
+        Vec3 side = new Vec3(body.maxX + 0.1, centre.y, centre.z);
+        aimAt(defuser, centre);
+        assertCovered(helper, name + " centre aim", bomb, defuser, panelNear);
+        aimAt(defuser, side);
+        assertCovered(helper, name + " off-body aim", bomb, defuser, panelNear);
+
+        place(helper, defuser, new Vec3(x + 0.5, 1.0, front + 0.02));
+        look(defuser, 0.0F, 0.0F);
+        Vec3 eye = defuser.getEyePosition();
+        helper.assertTrue(aimBox.contains(eye) && eye.z < panelNear, name + ": fixture: eye in the aim box, before the panel");
+        helper.assertTrue(!bomb.canDefuse(defuser), name + ": eye inside the aim box does not see through the panel");
+        helper.assertTrue(!EquipmentSystem.startDefuse(defuser, bomb), name + ": eye-inside defuse refused");
+        helper.assertTrue(bomb.getDefuserId() == null, name + ": eye-inside defuse not started");
+
+        place(helper, defuser, far);
+        aimAt(defuser, centre);
+        Lease lease = new Lease(helper, defuser, bomb);
+        lease.send();
+        helper.assertTrue(bomb.getDefuserId() == null, name + ": fresh start behind the panel refused");
+        return new CoverLane(name, bomb, defuser, lease, side);
+    }
+
+    private static void assertCovered(GameTestHelper helper, String why, PlantedC4Entity bomb, ServerPlayer player,
+            double panelNear) {
+        Vec3 eye = player.getEyePosition();
+        Vec3 end = eye.add(player.getViewVector(1.0F).scale(player.entityInteractionRange()));
+        Vec3 aimHit = bomb.getBoundingBox().inflate(PlantedC4Entity.AIM_INFLATE).clip(eye, end).orElse(null);
+        helper.assertTrue(aimHit != null && aimHit.z < panelNear, why + ": fixture: ray meets the aim box before the panel");
+        helper.assertTrue(!bomb.canDefuse(player), why + ": panel blocks the defuse");
+        helper.assertTrue(!EquipmentSystem.startDefuse(player, bomb), why + ": defuse refused");
+        helper.assertTrue(bomb.getDefuserId() == null, why + ": defuse not started");
+    }
+
+    /** The facing whose collision panel is full-width along x, at the north (min z) side, thinner than the aim inflate. */
+    private static BlockState thinPanel(GameTestHelper helper, Function<Direction, BlockState> facing) {
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            BlockState state = facing.apply(direction);
+            AABB b = state.getCollisionShape(helper.getLevel(), BlockPos.ZERO).bounds();
+            if (b.minX == 0.0 && b.maxX == 1.0 && b.minY == 0.0 && b.maxY == 1.0 && b.minZ == 0.0
+                    && b.maxZ < PlantedC4Entity.AIM_INFLATE - 0.03) {
+                return state;
+            }
+        }
+        throw new IllegalStateException("no thin north panel facing for " + facing.apply(Direction.NORTH));
+    }
+
+    private static int transitions(List<EquipmentEventPayload> sent, int entityId, String... events) {
+        List<String> wanted = List.of(events);
+        int count = 0;
+        for (EquipmentEventPayload payload : sent) {
+            if (payload.entityId() == entityId && wanted.contains(payload.event())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /** A connected player whose client accepts equipment events; {@link #drain} returns those sent so far. */
+    private record Observer(ServerPlayer player, EmbeddedChannel channel) {
+        List<EquipmentEventPayload> drain() {
+            List<EquipmentEventPayload> sent = new ArrayList<>();
+            Object message;
+            while ((message = channel.readOutbound()) != null) {
+                if (message instanceof ClientboundCustomPayloadPacket packet
+                        && packet.payload() instanceof EquipmentEventPayload payload) {
+                    sent.add(payload);
+                }
+            }
+            return sent;
+        }
+    }
+
+    /** Registers the equipment event channel as a csmc client's channel registration would. */
+    @SuppressWarnings("unchecked")
+    private static Observer observer(GameTestHelper helper, String name, Vec3 relative) {
+        Observer observer = connect(helper, name, GameType.SURVIVAL, relative);
+        try {
+            Field field = AbstractChanneledNetworkAddon.class.getDeclaredField("sendableChannels");
+            field.setAccessible(true);
+            ((Set<ResourceLocation>) field.get(ServerNetworkingImpl.getAddon(observer.player().connection)))
+                    .add(EquipmentEventPayload.TYPE.id());
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+        observer.drain();
+        return observer;
+    }
+
+    /** UUIDs present in the bomb's non-default synced data (an {@code Optional<UUID>} defuser once set). */
+    private static List<UUID> syncedUuids(PlantedC4Entity bomb) {
+        List<UUID> uuids = new ArrayList<>();
+        List<SynchedEntityData.DataValue<?>> values = bomb.getEntityData().getNonDefaultValues();
+        if (values != null) {
+            for (SynchedEntityData.DataValue<?> value : values) {
+                if (value.value() instanceof Optional<?> optional && optional.orElse(null) instanceof UUID uuid) {
+                    uuids.add(uuid);
+                }
+            }
+        }
+        return uuids;
     }
 
     private static void assertReset(GameTestHelper helper, PlantedC4Entity bomb, ServerPlayer defuser, String why) {
@@ -935,7 +1297,11 @@ public final class EquipmentGameTests implements FabricGameTest {
     }
 
     private static void aim(ServerPlayer player, PlantedC4Entity bomb) {
-        Vec3 d = bomb.getBoundingBox().getCenter().subtract(player.getEyePosition());
+        aimAt(player, bomb.getBoundingBox().getCenter());
+    }
+
+    private static void aimAt(ServerPlayer player, Vec3 point) {
+        Vec3 d = point.subtract(player.getEyePosition());
         float yaw = (float) (Mth.atan2(d.z, d.x) * Mth.RAD_TO_DEG) - 90.0F;
         float pitch = (float) -(Mth.atan2(d.y, Math.sqrt(d.x * d.x + d.z * d.z)) * Mth.RAD_TO_DEG);
         look(player, yaw, pitch);
@@ -1012,18 +1378,22 @@ public final class EquipmentGameTests implements FabricGameTest {
 
     /** Mock player with its own profile name (scoreboard teams key on names), facing +X. */
     private static ServerPlayer player(GameTestHelper helper, String name, GameType mode, Vec3 relative) {
+        return connect(helper, name, mode, relative).player();
+    }
+
+    private static Observer connect(GameTestHelper helper, String name, GameType mode, Vec3 relative) {
         ServerLevel level = helper.getLevel();
         CommonListenerCookie cookie = CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), name), false);
         ServerPlayer player = new ServerPlayer(level.getServer(), level, cookie.gameProfile(), cookie.clientInformation());
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
-        new EmbeddedChannel(connection);
+        EmbeddedChannel channel = new EmbeddedChannel(connection);
         level.getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
         player.setGameMode(mode);
         Vec3 position = helper.absoluteVec(relative);
         player.teleportTo(level, position.x, position.y, position.z, -90.0F, 0.0F);
         look(player, -90.0F, 0.0F);
         player.setNoGravity(true);
-        return player;
+        return new Observer(player, channel);
     }
 
     private static void remove(ServerPlayer player) {

@@ -8,6 +8,7 @@ import dev.csmc.grenade.GrenadeProjectile;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
@@ -90,9 +91,10 @@ public final class PlantedC4Entity extends Entity {
             SynchedEntityData.defineId(PlantedC4Entity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<Boolean> DATA_DEFUSED =
             SynchedEntityData.defineId(PlantedC4Entity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Optional<UUID>> DATA_DEFUSER =
+            SynchedEntityData.defineId(PlantedC4Entity.class, EntityDataSerializers.OPTIONAL_UUID);
 
     private @Nullable UUID ownerId;
-    private @Nullable UUID defuserId;
     /** Elapsed ticks of the current defuse. */
     private int defuseTicks;
     /** Ticks the current defuse needs ({@link #DEFUSE_TICKS} or {@link #KIT_DEFUSE_TICKS}); 0 when none. */
@@ -152,6 +154,7 @@ public final class PlantedC4Entity extends Entity {
         builder.define(DATA_FUSE, FUSE_TICKS);
         builder.define(DATA_DEFUSE_PROGRESS, 0.0F);
         builder.define(DATA_DEFUSED, false);
+        builder.define(DATA_DEFUSER, Optional.empty());
     }
 
     /** Synced: remaining fuse ticks. */
@@ -173,9 +176,14 @@ public final class PlantedC4Entity extends Entity {
         return ownerId;
     }
 
-    /** Server: the player currently defusing, or null. */
+    /** Synced: the player currently defusing, or null. */
     public @Nullable UUID getDefuserId() {
-        return defuserId;
+        return entityData.get(DATA_DEFUSER).orElse(null);
+    }
+
+    /** The only defuser mutation: updates the synced (and authoritative) defuser. */
+    private void setDefuser(@Nullable UUID defuser) {
+        entityData.set(DATA_DEFUSER, Optional.ofNullable(defuser));
     }
 
     /** Server: elapsed ticks of the current defuse (0 when none). */
@@ -207,7 +215,7 @@ public final class PlantedC4Entity extends Entity {
             discard(); // terminal state (e.g. loaded from NBT): never linger as an inert ghost
             return;
         }
-        if (defuserId != null) {
+        if (getDefuserId() != null) {
             tickDefuse(level);
             if (isRemoved()) {
                 return;
@@ -226,7 +234,7 @@ public final class PlantedC4Entity extends Entity {
     }
 
     private void tickDefuse(ServerLevel level) {
-        ServerPlayer defuser = level.getServer().getPlayerList().getPlayer(defuserId);
+        ServerPlayer defuser = level.getServer().getPlayerList().getPlayer(getDefuserId());
         if (defuser == null || !canDefuse(defuser) || !EquipmentSystem.isDefusing(defuser, this)
                 || defuseRequired <= 0 || (defuseRequired == KIT_DEFUSE_TICKS && !hasKit(defuser))) {
             interruptDefuse(level);
@@ -237,7 +245,7 @@ public final class PlantedC4Entity extends Entity {
         if (defuseTicks >= defuseRequired) {
             entityData.set(DATA_DEFUSED, true);
             setProgress(1.0F);
-            defuserId = null;
+            setDefuser(null);
             defuseTicks = 0;
             defuseRequired = 0;
             EquipmentSystem.event(level, EVENT_ID, "disarm_finish", getId(), position(), 1.0F);
@@ -258,17 +266,18 @@ public final class PlantedC4Entity extends Entity {
         if (!(level() instanceof ServerLevel level) || isRemoved() || detonated || isDefused() || !canDefuse(player)) {
             return false;
         }
-        if (defuserId != null) {
-            if (defuserId.equals(player.getUUID())) {
+        UUID currentId = getDefuserId();
+        if (currentId != null) {
+            if (currentId.equals(player.getUUID())) {
                 return true;
             }
-            ServerPlayer current = level.getServer().getPlayerList().getPlayer(defuserId);
+            ServerPlayer current = level.getServer().getPlayerList().getPlayer(currentId);
             if (current != null && canDefuse(current) && EquipmentSystem.isDefusing(current, this)) {
                 return false;
             }
             interruptDefuse(level);
         }
-        defuserId = player.getUUID();
+        setDefuser(player.getUUID());
         defuseTicks = 0;
         defuseRequired = hasKit(player) ? KIT_DEFUSE_TICKS : DEFUSE_TICKS;
         setProgress(0.0F);
@@ -278,17 +287,17 @@ public final class PlantedC4Entity extends Entity {
 
     /** Interrupts {@code player}'s defuse (progress resets). Does nothing if they are not the defuser. */
     public void cancelDefuse(ServerPlayer player) {
-        if (level() instanceof ServerLevel level && defuserId != null && defuserId.equals(player.getUUID())) {
+        if (level() instanceof ServerLevel level && player.getUUID().equals(getDefuserId())) {
             interruptDefuse(level);
         }
     }
 
     private void interruptDefuse(ServerLevel level) {
-        if (defuserId == null) {
+        if (getDefuserId() == null) {
             return;
         }
         float progress = getDefuseProgress();
-        defuserId = null;
+        setDefuser(null);
         defuseTicks = 0;
         defuseRequired = 0;
         setProgress(0.0F);
@@ -297,9 +306,11 @@ public final class PlantedC4Entity extends Entity {
 
     /**
      * Whether {@code player} may (continue to) defuse: alive, not a spectator, not removed or disconnected, in
-     * this level, and aiming at it: the look ray from the eye hits the bomb box (grown by {@link #AIM_INFLATE})
-     * within {@link Player#entityInteractionRange}, and no collidable block lies between the eye and that hit.
-     * Does not check the {@link EquipmentSystem} use session.
+     * this level, and aiming at it: the eye is inside the bomb box grown by {@link #AIM_INFLATE}, or the look ray
+     * hits that grown box within {@link Player#entityInteractionRange}. Separately, the eye must see the physical
+     * (ungrown) bomb box: no collidable block may lie between the eye and the point where the straight line from
+     * the eye to the physical box's center enters it, so neither the grown aim box nor an eye inside it can see
+     * through cover. Does not check the {@link EquipmentSystem} use session.
      */
     public boolean canDefuse(ServerPlayer player) {
         if (!player.isAlive() || player.isSpectator() || player.isRemoved() || player.hasDisconnected()
@@ -307,13 +318,17 @@ public final class PlantedC4Entity extends Entity {
             return false;
         }
         Vec3 eye = player.getEyePosition();
-        AABB box = getBoundingBox().inflate(AIM_INFLATE);
-        if (box.contains(eye)) {
-            return true;
+        AABB physical = getBoundingBox();
+        AABB aim = physical.inflate(AIM_INFLATE);
+        if (!aim.contains(eye)) {
+            Vec3 end = eye.add(player.getViewVector(1.0F).scale(player.entityInteractionRange()));
+            if (aim.clip(eye, end).isEmpty()) {
+                return false;
+            }
         }
-        Vec3 end = eye.add(player.getViewVector(1.0F).scale(player.entityInteractionRange()));
-        Vec3 hit = box.clip(eye, end).orElse(null);
-        return hit != null && level().clip(new ClipContext(eye, hit, ClipContext.Block.COLLIDER,
+        Vec3 center = physical.getCenter();
+        Vec3 target = physical.clip(eye, center).orElse(center);
+        return level().clip(new ClipContext(eye, target, ClipContext.Block.COLLIDER,
                 ClipContext.Fluid.NONE, player)).getType() == HitResult.Type.MISS;
     }
 
@@ -355,8 +370,8 @@ public final class PlantedC4Entity extends Entity {
         }
         detonated = true;
         Vec3 center = position().add(0.0, getBbHeight() * 0.5, 0.0);
-        if (defuserId != null) {
-            defuserId = null;
+        if (getDefuserId() != null) {
+            setDefuser(null);
             defuseTicks = 0;
             defuseRequired = 0;
         }
@@ -512,8 +527,9 @@ public final class PlantedC4Entity extends Entity {
         tag.putInt("NextBeep", nextBeepAt);
         tag.putBoolean("Defused", isDefused());
         tag.putBoolean("Detonated", detonated);
-        if (defuserId != null) {
-            tag.putUUID("Defuser", defuserId);
+        UUID defuser = getDefuserId();
+        if (defuser != null) {
+            tag.putUUID("Defuser", defuser);
             tag.putInt("DefuseTicks", defuseTicks);
             tag.putInt("DefuseRequired", defuseRequired);
         }
@@ -528,12 +544,12 @@ public final class PlantedC4Entity extends Entity {
         detonated = tag.getBoolean("Detonated");
         int required = tag.getInt("DefuseRequired");
         if (tag.hasUUID("Defuser") && !isDefused() && (required == DEFUSE_TICKS || required == KIT_DEFUSE_TICKS)) {
-            defuserId = tag.getUUID("Defuser");
+            setDefuser(tag.getUUID("Defuser"));
             defuseRequired = required;
             defuseTicks = Mth.clamp(tag.getInt("DefuseTicks"), 0, required - 1);
             setProgress(defuseTicks / (float) required);
         } else {
-            defuserId = null;
+            setDefuser(null);
             defuseTicks = 0;
             defuseRequired = 0;
             setProgress(isDefused() ? 1.0F : 0.0F);

@@ -24,6 +24,8 @@ public final class EquipmentSystem {
     public static final int DEFUSE_LEASE_TICKS = 10;
     private static final Map<UUID, Session> SESSIONS = new HashMap<>();
     private static final Map<UUID, Integer> SEQUENCES = new HashMap<>();
+    private static final Map<UUID, Restart> RESTARTS = new HashMap<>();
+    private record Restart(ServerLevel level, long tick) {}
 
     private static final class Session {
         final ServerLevel level;
@@ -32,7 +34,6 @@ public final class EquipmentSystem {
         final ItemStack stack;
         final int slot;
         final BlockPos support;
-        final Vec3 position;
         final PlantedC4Entity bomb;
         long heartbeat;
         long lastTick = Long.MIN_VALUE;
@@ -45,7 +46,6 @@ public final class EquipmentSystem {
             this.stack = player.getItemInHand(hand);
             this.slot = player.getInventory().selected;
             this.support = hit == null ? null : hit.getBlockPos().immutable();
-            this.position = hit == null ? null : hit.getLocation();
             this.bomb = bomb;
         }
     }
@@ -83,6 +83,7 @@ public final class EquipmentSystem {
         BlockHitResult hit = stack.getItem() instanceof C4Item ? plantingTarget(player) : null;
         if (stack.getItem() instanceof C4Item && hit == null) { return false; }
         cancel(player);
+        if (!canRestart(player)) { return false; }
         player.startUsingItem(hand);
         SESSIONS.put(player.getUUID(), new Session(player, hand, hit, null));
         event(player.serverLevel(), id(stack), "start", player.getId(), player.position(), 0);
@@ -117,6 +118,7 @@ public final class EquipmentSystem {
             return false;
         }
         cancel(player);
+        if (!canRestart(player)) { return false; }
         Session session = new Session(player, InteractionHand.MAIN_HAND, null, bomb);
         SESSIONS.put(player.getUUID(), session);
         if (!bomb.startDefuse(player)) {
@@ -153,8 +155,9 @@ public final class EquipmentSystem {
             cancel(player);
             return;
         }
+        BlockHitResult hit = null;
         if (session.support != null) {
-            BlockHitResult hit = plantingTarget(player);
+            hit = plantingTarget(player);
             if (hit == null || !hit.getBlockPos().equals(session.support)) { cancel(player); return; }
         }
         int duration = session.stack.getItem() instanceof HealthshotItem ? HealthshotItem.USE_TICKS : C4Item.PLANT_TICKS;
@@ -169,7 +172,7 @@ public final class EquipmentSystem {
         if (session.stack.getItem() instanceof HealthshotItem) {
             player.heal(10F);
             player.getCooldowns().addCooldown(EquipmentRegistry.HEALTHSHOT, HealthshotItem.COOLDOWN_TICKS);
-        } else if (PlantedC4Entity.plant(session.level, player, session.position.add(0, 0.01, 0)) == null) {
+        } else if (hit == null || PlantedC4Entity.plant(session.level, player, hit.getLocation().add(0, 0.01, 0)) == null) {
             cancel(player);
             return;
         }
@@ -183,6 +186,7 @@ public final class EquipmentSystem {
     public static void cancel(ServerPlayer player) {
         Session session = SESSIONS.remove(player.getUUID());
         if (session == null) { return; }
+        RESTARTS.put(player.getUUID(), new Restart(player.serverLevel(), player.serverLevel().getGameTime()));
         if (session.bomb != null) {
             session.bomb.cancelDefuse(player);
         } else {
@@ -194,6 +198,13 @@ public final class EquipmentSystem {
     public static void forget(ServerPlayer player) {
         cancel(player);
         SEQUENCES.remove(player.getUUID());
+        RESTARTS.remove(player.getUUID());
+    }
+
+    private static boolean canRestart(ServerPlayer player) {
+        Restart restart = RESTARTS.get(player.getUUID());
+        return restart == null || restart.level() != player.serverLevel()
+                || player.serverLevel().getGameTime() > restart.tick();
     }
 
     private static boolean eligible(ServerPlayer player) {
@@ -217,6 +228,7 @@ public final class EquipmentSystem {
     public static void clear() {
         SESSIONS.clear();
         SEQUENCES.clear();
+        RESTARTS.clear();
     }
 
 }

@@ -424,6 +424,8 @@ Each recipe is a shapeless crafting-grid recipe (any arrangement) that yields on
 | `csmc:c4` | TNT, redstone dust, copper ingot, iron ingot |
 | `csmc:defuse_kit` | Shears, redstone dust, iron ingot |
 
+After a cancel, fresh equipment use or defuse can start on the following server tick at the earliest (a one-tick minimum restart gap).
+
 ### Healthshot
 
 - Hold use to inject. The inject takes 38 ticks (1.9 seconds), matching the authored injection clip.
@@ -434,6 +436,7 @@ Each recipe is a shapeless crafting-grid recipe (any arrangement) that yields on
 ### C4
 
 - Hold use while looking at the top face of a solid block within reach. After 3 seconds the C4 is planted on that face and one item is consumed. Releasing use before 3 seconds cancels the plant and keeps the item.
+- The plant uses the final point the server validates on the same support block's top face when the hold completes; reach and line of sight are rechecked at that moment.
 - The fuse lasts 40 seconds from the plant.
 - On detonation, the blast damages entities within an 8-block radius with CS-style Gaussian falloff: damage decreases with distance and ends at the radius.
 - Damage follows the server's PvP, team and owner rules. Players excluded by those rules are never damaged by the blast.
@@ -443,9 +446,11 @@ Each recipe is a shapeless crafting-grid recipe (any arrangement) that yields on
 ### Defuse
 
 - Hold use on a planted C4 for 10 seconds. With a defuse kit anywhere in your inventory, the hold takes 5 seconds.
+- Defusing needs clear sight to the physical bomb. Doors, trapdoors and cover block the hold even when the aim is within tolerance.
 - Releasing use or any other interruption resets defuse progress to zero; the next attempt starts over.
 - A completed defuse removes the planted C4 without an explosion.
 - The defuse kit is not consumed, so one kit can defuse any number of bombs.
+- Continuing to hold use on an active defuse does not restart its timer; the restart gap applies only after cancellation.
 
 ### Not implemented
 

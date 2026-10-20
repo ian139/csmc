@@ -81,5 +81,6 @@ public final class KnifeClient {
             // Follows its swing event in the same tick: same timing, hit clip variant.
             CachedGunRendering.knifeHit(payload.entityId());
         }
+        dev.csmc.client.thirdperson.melee.MeleeAnimations.receive(payload);
     }
 }

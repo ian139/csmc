@@ -14,5 +14,6 @@ public final class ThirdPersonClient implements ClientModInitializer {
         ClientEntityEvents.ENTITY_UNLOAD.register((entity, level) -> ActionTimeline.forget(entity.getId()));
         ClientPlayNetworking.registerGlobalReceiver(PlayerActionStatePayload.TYPE,
                 (payload, context) -> PlayerActionStates.receive(payload));
+        dev.csmc.client.thirdperson.melee.MeleeAnimations.initialize();
     }
 }

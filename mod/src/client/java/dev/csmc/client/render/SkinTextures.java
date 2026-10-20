@@ -10,6 +10,7 @@ import dev.csmc.skin.SkinCompositor;
 import dev.csmc.skin.SkinData;
 import dev.csmc.skin.SkinNames;
 import dev.csmc.skin.SkinResolution;
+import dev.csmc.skin.SkinTextureBudget;
 import java.awt.image.BufferedImage;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -32,10 +33,10 @@ import net.minecraft.server.packs.resources.ResourceManager;
  * Thumbnails are also persisted in {@link CompositeCache}, so repeat reels load them without compositing.
  */
 final class SkinTextures {
-    /** Full-resolution variants held at once. */
-    static final int MAX_VARIANTS = 32;
-    /** Thumbnail variants held at once: a whole case strip ({@code CaseOpeningPayload.MAX_STRIP}) plus picker room. */
-    static final int MAX_THUMBNAILS = 96;
+    /** Full-resolution variants held at once ({@link SkinTextureBudget#FULL_VARIANTS}). */
+    static final int MAX_VARIANTS = SkinTextureBudget.FULL_VARIANTS;
+    /** Thumbnail variants held at once ({@link SkinTextureBudget#THUMBNAILS}). */
+    static final int MAX_THUMBNAILS = SkinTextureBudget.THUMBNAILS;
     /** Persisted thumbnails kept on disk (~100-200 KiB each); older entries are pruned once per session. */
     private static final long DISK_CACHE_BYTES = 256L << 20;
     /** Baked glove finish albedo in {@code skins/<glove_id>/<kit>/} (exporter's {@code glove_textures.color}). */
@@ -45,6 +46,7 @@ final class SkinTextures {
     // Two workers: decode scratch is also bounded inside SkinCompositor, so a 512 MiB client cannot run out of heap.
     private static final Pool THUMBNAILS = new Pool(SkinResolution.THUMBNAIL, MAX_THUMBNAILS, "cached_skin_thumb/", 16,
             true, loader("csmc-skin-thumbnail", Math.max(1, Math.min(2, Runtime.getRuntime().availableProcessors() - 1))));
+    private static final ShineMasks MASKS = new ShineMasks(FULL.executor);
 
     static {
         THUMBNAILS.executor.execute(() -> CompositeCache.prune(CachePaths.root().resolve("skins"), DISK_CACHE_BYTES));
@@ -74,11 +76,21 @@ final class SkinTextures {
     static void tick() {
         FULL.tick();
         THUMBNAILS.tick();
+        MASKS.tick();
+    }
+
+    /**
+     * Shine mask of one weapon body ({@code skins/<weapon>/_default/shine_mask_<meshSet>.png}), or null while it
+     * loads or when the cache has none. Counted in {@link SkinTextureBudget}; no per-frame I/O or allocation.
+     */
+    static ResourceLocation shineMask(String weapon, String meshSet) {
+        return MASKS.get(weapon, meshSet);
     }
 
     static void clear() {
         FULL.clear();
         THUMBNAILS.clear();
+        MASKS.clear();
         SkinCompositor.clearInputCache();
     }
 

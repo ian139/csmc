@@ -20,13 +20,50 @@ LEGACY = dict(zip(
     'rif_ak47 rif_aug snip_awp smg_bizon pist_cz_75 pist_deagle pist_elite rif_famas pist_fiveseven snip_g3sg1 rif_galilar pist_glock18 pist_hkp2000 mach_m249para rif_m4a1 rif_m4a1_s smg_mac10 shot_mag7 smg_mp5sd smg_mp7 smg_mp9 mach_negev shot_nova pist_p250 smg_p90 pist_revolver shot_sawedoff snip_scar20 rif_sg556 snip_ssg08 pist_tec9 smg_ump45 pist_223 shot_xm1014'.split()))
 TOKEN = re.compile(r'<!--.*?-->|//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|[{}\[\]=,:]|[^\s{}\[\]=,:]+', re.S)
 PAIR = re.compile(r'^\[([\w-]+)\]weapon_(\w+)$')
+REPO = Path(__file__).resolve().parent.parent
+
+
+def checked_cache(cache, repo=REPO, create=True):
+    """Resolved cache root, refused when it lies inside the repository (exported Valve assets must never be committed)
+    or contains symlinks (every export destination must stay inside it). Raises ValueError before anything is written.
+    """
+    cache = Path(cache).expanduser().resolve()
+    repo = Path(repo).resolve()
+    if cache == repo or cache.is_relative_to(repo):
+        raise ValueError('cache must be outside the repository; exported Valve assets must not be committed')
+    if create:
+        cache.mkdir(parents=True, exist_ok=True)
+    elif not cache.is_dir():
+        raise ValueError('cache must be an existing directory')
+    if any(path.is_symlink() for path in cache.rglob('*')):
+        raise ValueError('cache contents must not contain symlinks; export destinations must remain inside the external cache')
+    return cache
+
+
+def publish(path, write):
+    """Atomically replaces `path` with what `write(handle)` writes to a fresh, exclusively created temporary file in
+    the same directory; the temporary file is removed on failure, so `path` keeps its previous content."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix='.' + path.name + '.', suffix='.tmp')
+    try:
+        if hasattr(os, 'fchmod'):   # Windows before Python 3.13 has no fchmod; keep native permissions there
+            os.fchmod(fd, 0o644)
+        with os.fdopen(fd, 'wb') as handle:
+            fd = None
+            write(handle)
+        os.replace(temp, path)
+    except BaseException:
+        if fd is not None:
+            os.close(fd)
+        try:
+            os.unlink(temp)
+        except FileNotFoundError:
+            pass
+        raise
 
 
 def save(path, value):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(path.suffix + '.tmp')
-    temp.write_text(json.dumps(value, indent=2) + '\n')
-    temp.replace(path)
+    publish(path, lambda handle: handle.write((json.dumps(value, indent=2) + '\n').encode()))
 
 
 def parse_kv(text, kv3=False):
@@ -192,6 +229,141 @@ def material_params(doc):
                 bounds[key] = {'min': [obj.get('m_flValueFloat' + c + '_Min', n) for c, n in zip('XYZW', vals)],
                                'max': [obj.get('m_flValueFloat' + c + '_Max', n) for c, n in zip('XYZW', vals)]}
     return params, bounds
+
+
+SHINE_SCHEMA = 1
+GRENADES = {'hegrenade', 'flashbang', 'smokegrenade', 'molotov', 'incgrenade', 'decoy'}
+# Paint styles CS2 lays over bare metal (anodized candy coats: Fade, Doppler, Marble Fade, ...).
+METALLIC_STYLES = {4, 5, 6}
+# Multicolour anodized coats (Doppler, Fade, Marble Fade) visibly change hue as the weapon turns in CS2.
+CANDY_STYLES = {5, 6}
+CANDY_PEARLESCENCE = 0.35
+# Unskinned finishes: CS2's default weapon materials are worn painted metal; knives are polished steel.
+DEFAULT_SHINE = {'gun': {'roughness': 0.55, 'metalness': 0.45, 'pearlescence': 0.0},
+                 'knife': {'roughness': 0.3, 'metalness': 0.9, 'pearlescence': 0.0}}
+
+
+def _clamp(value, low=0.0, high=1.0):
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return low
+    return low if value != value else min(high, max(low, value))
+
+
+def shine_params(params, effective_style):
+    """Scalar specular inputs of one paint kit: the CS2 paint shader's roughness, metalness and pearlescence.
+
+    `g_vPaintMetalness` holds one metalness per paint colour slot; the strongest slot wins. Anodized styles are
+    clear coats over bare metal, so they are at least 0.8 metallic. `g_flPearlescentScale` is the paint shader's
+    view-angle hue shift (Doppler/Fade use about 1-6); it is normalised to 0..1 by dividing by 6. Multicolour
+    anodized coats are at least CANDY_PEARLESCENCE so their angle-dependent colour reads in Minecraft's lighting.
+    """
+    metal = params.get('g_vPaintMetalness')
+    metalness = max((_clamp(v) for v in metal), default=0.0) if isinstance(metal, list) else _clamp(metal)
+    if effective_style in METALLIC_STYLES:
+        metalness = max(metalness, 0.8)
+    roughness = _clamp(params.get('g_flPaintRoughness', 0.6), 0.04, 1.0)
+    pearl = _clamp(abs(_clamp(params.get('g_flPearlescentScale', 0.0), -100, 100)) / 6.0)
+    if effective_style in CANDY_STYLES:
+        pearl = max(pearl, CANDY_PEARLESCENCE)
+    return {'shine_schema': SHINE_SCHEMA, 'roughness': round(roughness, 4), 'metalness': round(metalness, 4),
+            'pearlescence': round(pearl, 4), 'style': effective_style}
+
+
+SHINE_MASK_EDGE = 512
+
+
+def shine_mask_name(mesh_set):
+    """File of one body's mask in `skins/<weapon>/_default/`; the client reads it for the mesh set it draws."""
+    return f'shine_mask_{mesh_set}.png'
+
+
+def primary_orms(model_dir, weapon):
+    """Mesh set (`body_legacy`, `body_hd`, ...) -> ORM image of its painted atlas: the base-colour texture drawing the
+    most vertices in that set, as the renderer picks it. glTF ORM packs roughness in G and metalness in B."""
+    gltf = model_dir / f'{weapon}.gltf'
+    if not gltf.is_file():
+        return {}
+    model = json.loads(gltf.read_text())
+    textures, images, accessors = model.get('textures', []), model.get('images', []), model.get('accessors', [])
+    materials = model.get('materials', [])
+    counts, orm = collections.defaultdict(collections.Counter), {}
+    for mesh in model.get('meshes', []):
+        mesh_set = mesh.get('name', '').rsplit('.', 1)[-1]
+        for primitive in mesh.get('primitives', []):
+            pbr = materials[primitive['material']].get('pbrMetallicRoughness', {}) if 'material' in primitive else {}
+            color = pbr.get('baseColorTexture', {}).get('index')
+            if color is None:
+                continue
+            counts[mesh_set][color] += accessors[primitive['attributes']['POSITION']].get('count', 0)
+            rough = pbr.get('metallicRoughnessTexture', {}).get('index')
+            if rough is not None:
+                orm.setdefault(color, images[textures[rough]['source']].get('uri'))
+    result = {}
+    for mesh_set, colors in counts.items():
+        uri = orm.get(colors.most_common(1)[0][0])
+        if uri and (model_dir / uri).is_file():
+            result[mesh_set] = model_dir / uri
+    return result
+
+
+def shine_mask(orm_path, cavity_path, output, edge=SHINE_MASK_EDGE):
+    """Writes the weapon's per-texel shine mask in its painted-atlas UVs: R roughness and G metalness of the bare
+    weapon (ORM G/B), B paint-wear exposure (linear cavity red, where CS2 wear first bites through paint)."""
+    import numpy
+    from PIL import Image
+
+    with Image.open(orm_path) as source:
+        scale = min(1.0, edge / max(source.size))
+        size = (max(1, round(source.width * scale)), max(1, round(source.height * scale)))
+        orm = numpy.asarray(source.convert('RGB').resize(size, Image.BILINEAR))
+    mask = numpy.zeros(orm.shape, dtype=numpy.uint8)
+    mask[..., 0], mask[..., 1] = orm[..., 1], orm[..., 2]
+    if cavity_path is not None and cavity_path.is_file():
+        with Image.open(cavity_path) as cavity:
+            red = numpy.asarray(cavity.convert('RGB').resize(size, Image.BILINEAR))[..., 0] / 255.0
+        linear = numpy.where(red <= 0.04045, red / 12.92, ((red + 0.055) / 1.055) ** 2.4)
+        mask[..., 2] = numpy.round(linear * 255).astype(numpy.uint8)
+    image = Image.fromarray(mask, 'RGB')
+    publish(output, lambda handle: image.save(handle, format='PNG'))
+    return size
+
+
+def refresh_shine(cache):
+    """Adds shine.json beside every published params.json, plus `_default/shine.json` and one
+    `_default/shine_mask_<mesh set>.png` per gun/knife body. Only these shine files are written; params.json, inputs
+    and every other cache record stay untouched.
+    """
+    root = Path(cache) / 'skins'
+    manifest = Path(cache) / 'manifest.json'
+    kinds = {}
+    if manifest.is_file():
+        kinds = {k: v.get('kind') for k, v in json.loads(manifest.read_text()).get('weapons', {}).items()}
+    pairs = defaults = masks = 0
+    cavities = {}
+    for params_path in sorted(root.glob('*/*/params.json')):
+        record = json.loads(params_path.read_text())
+        if record.get('kind') == 'glove':
+            continue
+        effective = record.get('effective_style') or int(record.get('params', {}).get('F_PAINT_STYLE', 0)) + 1
+        save(params_path.with_name('shine.json'), shine_params(record.get('params', {}), effective))
+        cavity = record.get('inputs', {}).get('cavity')
+        if cavity:
+            weapon = params_path.parent.parent.name
+            body = 'body_legacy' if record.get('legacy_model') or kinds.get(weapon) == 'knife' else 'body_hd'
+            cavities.setdefault((weapon, body), params_path.with_name(cavity))
+        pairs += 1
+    for weapon, kind in sorted(kinds.items()):
+        if kind not in (None, 'gun', 'knife') or weapon in GRENADES or weapon.startswith('_'):
+            continue
+        values = DEFAULT_SHINE['knife' if kind == 'knife' else 'gun']
+        save(root / weapon / '_default' / 'shine.json', {'shine_schema': SHINE_SCHEMA, **values, 'style': 0})
+        defaults += 1
+        for mesh_set, orm in sorted(primary_orms(Path(cache) / 'models' / weapon, weapon).items()):
+            shine_mask(orm, cavities.get((weapon, mesh_set)), root / weapon / '_default' / shine_mask_name(mesh_set))
+            masks += 1
+    return {'pairs': pairs, 'defaults': defaults, 'masks': masks}
 
 
 def export_skins(vpk_path, cli, cache, selected='all'):
@@ -383,6 +555,7 @@ def export_skins(vpk_path, cli, cache, selected='all'):
                       'inputs': inputs, 'available': ready, 'missing_inputs': sorted(required - inputs.keys()),
                       'approximation': 'Base-color only; shader/seed RNG/3D projection/wear equations approximated. Patina and case-hardening use tinted pattern fallback.'}
             save(directory / 'params.json', record)
+            save(directory / 'shine.json', shine_params(params, effective))
     # Preserve ready associations for pairs outside a focused rerun, checking their published params.
     for kit in kits:
         for weapon in set(kit['weapons']) - selection:
@@ -401,6 +574,7 @@ def export_skins(vpk_path, cli, cache, selected='all'):
         previous = json.loads(index_path.read_text()).get('kits', [])
         merge_index(report, {kit['paint_kit']: kit for kit in previous if kit.get('kind') == 'glove'})
     save(index_path, report)
+    print(json.dumps({'shine': refresh_shine(cache)}))
     if selected == 'all':
         for old in textures.glob('*.png'):
             if not old.name.startswith('raw_'): old.unlink()
@@ -410,3 +584,20 @@ def export_skins(vpk_path, cli, cache, selected='all'):
     print(json.dumps({'pairs': sum(coverage.values()), 'coverage': report['coverage_pairs'],
                       'missing_chunks': sorted(missing), 'filelist': str(filelist), 'errors': report['errors']}, indent=2))
     return 1 if missing or errors else 0
+
+
+def main(argv=None):
+    import argparse
+    parser = argparse.ArgumentParser(description='Refresh shine.json files in an existing skin cache.')
+    parser.add_argument('--shine', action='store_true', required=True, help='write shine.json files only')
+    parser.add_argument('--cache', default=os.environ.get('CSMC_CACHE', str(Path.home() / '.csmc' / 'cache')))
+    args = parser.parse_args(argv)
+    try:
+        cache = checked_cache(args.cache, create=False)
+    except ValueError as error:
+        parser.error(str(error))
+    print(json.dumps(refresh_shine(cache)))
+
+
+if __name__ == '__main__':
+    main()

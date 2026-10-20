@@ -40,6 +40,8 @@ import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import dev.csmc.skin.ShineParams;
+import dev.csmc.client.viewmodel.ViewmodelSettings;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.ItemOverrides;
 import net.minecraft.client.renderer.block.model.ItemTransforms;
@@ -148,6 +150,7 @@ public final class CachedGunRendering implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         GltfBlendLayer.register();
+        ShineLayer.register();
         SkinCatalog.reload();
         for (Item item : BuiltInRegistries.ITEM) {
             if (cachedId(item) != null) {
@@ -169,6 +172,7 @@ public final class CachedGunRendering implements ClientModInitializer {
                 LEGACY_MODELS.values().forEach(Slot::close);
                 LEGACY_MODELS.clear();
                 SkinTextures.clear();
+                ShineLayer.clear();
                 SkinCatalog.reload();
                 ViewmodelClips.clear();
                 ViewmodelArms.clear();
@@ -189,6 +193,7 @@ public final class CachedGunRendering implements ClientModInitializer {
                     ViewmodelClips.clear();
                     ViewmodelArms.clear();
                     SkinTextures.clear();
+                    ShineLayer.clear();
                     // Closing a glove slot also cancels its queued load and discards a running one unuploaded.
                     MODELS.values().removeIf(slot -> {
                         if (!CsmcMod.GLOVES.containsKey(slot.id)) return false;
@@ -689,7 +694,15 @@ public final class CachedGunRendering implements ClientModInitializer {
                 DISPLAY.translate(loaded.restGrip.x - INSPECT_GRIP.x, loaded.restGrip.y - INSPECT_GRIP.y,
                         loaded.restGrip.z - INSPECT_GRIP.z);
             }
-            drawMeshes(loaded, buffers, skinTexture, light, overlay, animated || nodeMotion, knifeTrack != null && left);
+            // Shine needs the finish's shine.json (or _default), the body's shine mask and the setting; older caches
+            // stay matte, as does everything while an Iris shader pack is active.
+            ShineParams shine = !utility && !glove && ViewmodelSettings.get().shine && ShineLayer.available()
+                    && (skinTexture != null || skin == null || skin.paintKit() == 0)
+                    ? ShineLayer.finish(id, skinTexture == null ? 0 : skin.paintKit()) : null;
+            ResourceLocation shineMask = shine != null ? SkinTextures.shineMask(id, loaded.meshSet) : null;
+            int wearStep = skinTexture == null ? -1 : Math.round(skin.wear() * 32);
+            drawMeshes(loaded, buffers, skinTexture, shineMask != null ? shine : null, shineMask, wearStep, light,
+                    overlay, animated || nodeMotion, knifeTrack != null && left);
         } finally {
             try {
                 if (clipBuffers != null) clipBuffers.endBatch();
@@ -709,12 +722,13 @@ public final class CachedGunRendering implements ClientModInitializer {
         else loaded.pose.setBind();
         loaded.poseIsBind = planted == null;
         DISPLAY.set(poses.last().pose()).translate(0, .12f, 0).scale(.48f).mul(loaded.fit);
-        drawMeshes(loaded, buffers, null, light, net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY,
-                true, false);
+        drawMeshes(loaded, buffers, null, null, null, -1, light,
+                net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY, true, false);
     }
 
     private static void drawMeshes(Loaded loaded, MultiBufferSource buffers, ResourceLocation skinTexture,
-                                   int light, int overlay, boolean animated, boolean reflected) {
+                                   ShineParams shine, ResourceLocation shineMask, int wearStep, int light, int overlay,
+                                   boolean animated, boolean reflected) {
         for (Mesh mesh : loaded.meshes) {
             GltfModel.Primitive primitive = mesh.primitive;
             float[] positions = primitive.positions();
@@ -729,7 +743,7 @@ public final class CachedGunRendering implements ClientModInitializer {
             }
             DRAW.set(DISPLAY).mul(loaded.pose.drawMatrix(primitive));
             NORMAL.set(DRAW).invert().transpose();
-            VertexConsumer consumer = buffers.getBuffer(mesh.renderType(skinTexture));
+            VertexConsumer consumer = buffers.getBuffer(mesh.renderType(skinTexture, shine, shineMask, wearStep));
             int[] indices = primitive.indices();
             for (int triangle = 0; triangle < indices.length; triangle += 3) {
                 int b = indices[reflected ? triangle + 2 : triangle + 1];
@@ -988,13 +1002,18 @@ public final class CachedGunRendering implements ClientModInitializer {
         final float[] normals;
         final RenderType renderType;
         final boolean paintable;
+        final ResourceLocation texture;
         ResourceLocation selectedSkin;
+        ShineParams selectedShine;
+        ResourceLocation selectedMask;
+        int selectedWear;
         RenderType selectedSkinType;
         boolean holdsBind;
 
         Mesh(GltfModel.Primitive primitive, ResourceLocation texture, boolean paintable) {
             this.primitive = primitive;
             this.paintable = paintable;
+            this.texture = texture;
             positions = primitive.skinned() ? new float[primitive.positions().length] : null;
             normals = primitive.skinned() ? new float[primitive.normals().length] : null;
             renderType = primitive.alphaMode() == GltfModel.AlphaMode.BLEND
@@ -1002,13 +1021,20 @@ public final class CachedGunRendering implements ClientModInitializer {
                     : (primitive.doubleSided() ? RenderType.entityCutoutNoCull(texture) : RenderType.entityCutout(texture));
         }
 
-        RenderType renderType(ResourceLocation skin) {
-            if (!paintable || skin == null) return renderType;
-            if (!skin.equals(selectedSkin)) {
-                selectedSkin = skin;
-                selectedSkinType = primitive.alphaMode() == GltfModel.AlphaMode.BLEND
-                        ? GltfBlendLayer.get(skin, primitive.doubleSided())
-                        : (primitive.doubleSided() ? RenderType.entityCutoutNoCull(skin) : RenderType.entityCutout(skin));
+        RenderType renderType(ResourceLocation skin, ShineParams shine, ResourceLocation mask, int wearStep) {
+            boolean blend = primitive.alphaMode() == GltfModel.AlphaMode.BLEND;
+            if (!paintable || blend) shine = null;
+            if (!paintable || (skin == null && shine == null)) return renderType;
+            ResourceLocation base = skin == null ? texture : skin;
+            if (!base.equals(selectedSkin) || !java.util.Objects.equals(shine, selectedShine)
+                    || !java.util.Objects.equals(mask, selectedMask) || wearStep != selectedWear) {
+                selectedSkin = base;
+                selectedShine = shine;
+                selectedMask = mask;
+                selectedWear = wearStep;
+                selectedSkinType = shine != null ? ShineLayer.get(base, primitive.doubleSided(), shine, mask, wearStep)
+                        : blend ? GltfBlendLayer.get(base, primitive.doubleSided())
+                        : (primitive.doubleSided() ? RenderType.entityCutoutNoCull(base) : RenderType.entityCutout(base));
             }
             return selectedSkinType;
         }
@@ -1018,6 +1044,8 @@ public final class CachedGunRendering implements ClientModInitializer {
         final GltfModel model;
         final String id;
         final boolean legacy;
+        /** Drawn mesh set ({@code body_legacy}, {@code body_hd}, ...); selects the body's shine mask. */
+        final String meshSet;
         final CacheManifest.Weapon entry;
         final GltfPose pose;
         /** Fits the largest extent to one block about the bounds center (GUI, ground, frames). */
@@ -1074,6 +1102,7 @@ public final class CachedGunRendering implements ClientModInitializer {
             this.model = prepared.model;
             this.id = id;
             this.legacy = "body_legacy".equals(prepared.meshSet);
+            this.meshSet = prepared.meshSet;
             this.entry = entry;
             pose = model.newPose();
             // A glove item shows one glove of its viewmodel mesh (no bare arm, not both hands of the T-pose).

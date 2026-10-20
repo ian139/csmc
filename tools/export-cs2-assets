@@ -707,18 +707,17 @@ def main():
     args = parser.parse_args()
     if sum((args.grenades, args.skins, args.knives, args.equipment, args.arms, args.gun_clips, args.sounds, args.gloves, args.icons)) > 1:
         parser.error('--grenades, --knives, --equipment, --arms, --gun-clips, --sounds, --gloves, --icons and --skins are separate export modes')
-    vpk, cli, cache = (Path(value).expanduser().resolve() for value in (args.vpk, args.cli, args.cache))
-    repo = Path(__file__).resolve().parent.parent
-    if cache == repo or cache.is_relative_to(repo):
-        parser.error('cache must be outside the repository; exported Valve assets must not be committed')
+    vpk, cli = (Path(value).expanduser().resolve() for value in (args.vpk, args.cli))
     if not vpk.is_file() or not cli.is_file() or not os.access(cli, os.X_OK):
         parser.error('provide an existing --vpk and executable --cli')
     extra_vpks = [Path(value).expanduser().resolve() for value in args.extra_vpk]
     if any(not path.is_file() for path in extra_vpks):
         parser.error('each --extra-vpk must be an existing VPK directory index')
-    cache.mkdir(parents=True, exist_ok=True)
-    if any(path.is_symlink() for path in cache.rglob('*')):
-        parser.error('cache contents must not contain symlinks; export destinations must remain inside the external cache')
+    from cs2_skins import checked_cache
+    try:
+        cache = checked_cache(args.cache)
+    except ValueError as error:
+        parser.error(str(error))
     if args.skins:
         from cs2_skins import export_skins
         return export_skins(vpk, cli, cache, args.weapons)

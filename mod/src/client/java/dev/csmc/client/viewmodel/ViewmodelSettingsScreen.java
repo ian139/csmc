@@ -15,7 +15,7 @@ import java.util.function.DoubleSupplier;
 /** Compact vanilla controls leave the live first-person gun visible on the right. */
 public final class ViewmodelSettingsScreen extends Screen {
     private static final int MARGIN = 8;
-    private static final int PANEL_HEIGHT = 176;
+    private static final int PANEL_HEIGHT = 200;
     private final Screen parent;
     private final ViewmodelSettings settings = ViewmodelSettings.get();
     private final SettingSlider[] sliders = new SettingSlider[4];
@@ -48,13 +48,16 @@ public final class ViewmodelSettingsScreen extends Screen {
                 ViewmodelSettings.OFFSET_Z_MIN, ViewmodelSettings.OFFSET_Z_MAX, ViewmodelSettings.OFFSET_STEP,
                 () -> settings.offsetZ, value -> settings.offsetZ = (float) value));
 
+        addRenderableWidget(net.minecraft.client.gui.components.CycleButton.onOffBuilder(settings.shine)
+                .create(x, panelTop + 148, sliderWidth, 20, Component.translatable("csmc.viewmodel.shine"),
+                        (button, value) -> settings.shine = value));
         int buttonWidth = (sliderWidth - 4) / 2;
         addRenderableWidget(Button.builder(Component.translatable("csmc.viewmodel.reset"), button -> {
             settings.reset();
             for (SettingSlider slider : sliders) slider.refresh();
-        }).bounds(x, panelTop + 148, buttonWidth, 20).build());
+        }).bounds(x, panelTop + 172, buttonWidth, 20).build());
         addRenderableWidget(Button.builder(Component.translatable("csmc.viewmodel.done"), button -> onClose())
-                .bounds(x + buttonWidth + 4, panelTop + 148, sliderWidth - buttonWidth - 4, 20).build());
+                .bounds(x + buttonWidth + 4, panelTop + 172, sliderWidth - buttonWidth - 4, 20).build());
     }
 
     @Override

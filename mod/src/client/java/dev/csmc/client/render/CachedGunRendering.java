@@ -695,8 +695,8 @@ public final class CachedGunRendering implements ClientModInitializer {
                         loaded.restGrip.z - INSPECT_GRIP.z);
             }
             // Shine needs the finish's shine.json (or _default), the body's shine mask and the setting; older caches
-            // stay matte.
-            ShineParams shine = !utility && !glove && ViewmodelSettings.get().shine
+            // stay matte, as does everything while an Iris shader pack is active.
+            ShineParams shine = !utility && !glove && ViewmodelSettings.get().shine && ShineLayer.available()
                     && (skinTexture != null || skin == null || skin.paintKit() == 0)
                     ? ShineLayer.finish(id, skinTexture == null ? 0 : skin.paintKit()) : null;
             ResourceLocation shineMask = shine != null ? SkinTextures.shineMask(id, loaded.meshSet) : null;

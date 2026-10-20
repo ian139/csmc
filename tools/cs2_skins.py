@@ -20,13 +20,49 @@ LEGACY = dict(zip(
     'rif_ak47 rif_aug snip_awp smg_bizon pist_cz_75 pist_deagle pist_elite rif_famas pist_fiveseven snip_g3sg1 rif_galilar pist_glock18 pist_hkp2000 mach_m249para rif_m4a1 rif_m4a1_s smg_mac10 shot_mag7 smg_mp5sd smg_mp7 smg_mp9 mach_negev shot_nova pist_p250 smg_p90 pist_revolver shot_sawedoff snip_scar20 rif_sg556 snip_ssg08 pist_tec9 smg_ump45 pist_223 shot_xm1014'.split()))
 TOKEN = re.compile(r'<!--.*?-->|//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|[{}\[\]=,:]|[^\s{}\[\]=,:]+', re.S)
 PAIR = re.compile(r'^\[([\w-]+)\]weapon_(\w+)$')
+REPO = Path(__file__).resolve().parent.parent
+
+
+def checked_cache(cache, repo=REPO, create=True):
+    """Resolved cache root, refused when it lies inside the repository (exported Valve assets must never be committed)
+    or contains symlinks (every export destination must stay inside it). Raises ValueError before anything is written.
+    """
+    cache = Path(cache).expanduser().resolve()
+    repo = Path(repo).resolve()
+    if cache == repo or cache.is_relative_to(repo):
+        raise ValueError('cache must be outside the repository; exported Valve assets must not be committed')
+    if create:
+        cache.mkdir(parents=True, exist_ok=True)
+    elif not cache.is_dir():
+        raise ValueError('cache must be an existing directory')
+    if any(path.is_symlink() for path in cache.rglob('*')):
+        raise ValueError('cache contents must not contain symlinks; export destinations must remain inside the external cache')
+    return cache
+
+
+def publish(path, write):
+    """Atomically replaces `path` with what `write(handle)` writes to a fresh, exclusively created temporary file in
+    the same directory; the temporary file is removed on failure, so `path` keeps its previous content."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix='.' + path.name + '.', suffix='.tmp')
+    try:
+        os.fchmod(fd, 0o644)
+        with os.fdopen(fd, 'wb') as handle:
+            fd = None
+            write(handle)
+        os.replace(temp, path)
+    except BaseException:
+        if fd is not None:
+            os.close(fd)
+        try:
+            os.unlink(temp)
+        except FileNotFoundError:
+            pass
+        raise
 
 
 def save(path, value):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(path.suffix + '.tmp')
-    temp.write_text(json.dumps(value, indent=2) + '\n')
-    temp.replace(path)
+    publish(path, lambda handle: handle.write((json.dumps(value, indent=2) + '\n').encode()))
 
 
 def parse_kv(text, kv3=False):
@@ -288,10 +324,8 @@ def shine_mask(orm_path, cavity_path, output, edge=SHINE_MASK_EDGE):
             red = numpy.asarray(cavity.convert('RGB').resize(size, Image.BILINEAR))[..., 0] / 255.0
         linear = numpy.where(red <= 0.04045, red / 12.92, ((red + 0.055) / 1.055) ** 2.4)
         mask[..., 2] = numpy.round(linear * 255).astype(numpy.uint8)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    temp = output.with_name(output.name + '.tmp')
-    Image.fromarray(mask, 'RGB').save(temp, format='PNG')
-    temp.replace(output)
+    image = Image.fromarray(mask, 'RGB')
+    publish(output, lambda handle: image.save(handle, format='PNG'))
     return size
 
 
@@ -551,9 +585,18 @@ def export_skins(vpk_path, cli, cache, selected='all'):
     return 1 if missing or errors else 0
 
 
-if __name__ == '__main__':
+def main(argv=None):
     import argparse
     parser = argparse.ArgumentParser(description='Refresh shine.json files in an existing skin cache.')
     parser.add_argument('--shine', action='store_true', required=True, help='write shine.json files only')
     parser.add_argument('--cache', default=os.environ.get('CSMC_CACHE', str(Path.home() / '.csmc' / 'cache')))
-    print(json.dumps(refresh_shine(parser.parse_args().cache)))
+    args = parser.parse_args(argv)
+    try:
+        cache = checked_cache(args.cache, create=False)
+    except ValueError as error:
+        parser.error(str(error))
+    print(json.dumps(refresh_shine(cache)))
+
+
+if __name__ == '__main__':
+    main()

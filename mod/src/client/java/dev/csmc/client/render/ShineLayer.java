@@ -6,6 +6,8 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import dev.csmc.CsmcMod;
 import dev.csmc.data.CachePaths;
 import dev.csmc.skin.ShineParams;
+import dev.csmc.skin.ShineTypeCache;
+import dev.csmc.skin.SkinTextureBudget;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,7 +15,6 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import net.fabricmc.fabric.api.client.rendering.v1.CoreShaderRegistrationCallback;
@@ -32,7 +33,16 @@ public final class ShineLayer {
     private static final ResourceLocation SHADER_ID = CsmcMod.id("rendertype_csmc_shine");
     /** Read once per weapon/kit; render thread only. An empty value means no shine.json (matte). */
     private static final Map<String, Int2ObjectOpenHashMap<Holder>> FINISHES = new HashMap<>();
-    private static final Map<Key, RenderType> TYPES = new ConcurrentHashMap<>();
+    /**
+     * Base textures with shine layers kept at once: every resident skin slot (full and thumbnail) plus room for the
+     * unskinned weapons' own glTF textures.
+     */
+    static final int TYPE_TEXTURES = SkinTextureBudget.FULL_VARIANTS + SkinTextureBudget.THUMBNAILS + 128;
+    /** Cull/finish/mask/wear combinations kept per base texture; a reused skin slot replaces its oldest. */
+    static final int TYPE_VARIANTS = 8;
+    /** Render thread only; bounded, and hits build no key, so steady-state frames do not allocate. */
+    private static final ShineTypeCache<ResourceLocation, ShineParams, ResourceLocation, RenderType> TYPES =
+            new ShineTypeCache<>(TYPE_TEXTURES, TYPE_VARIANTS, ShineLayer::create);
     private static final ExecutorService LOADER = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "csmc-shine-loader");
         thread.setDaemon(true);
@@ -45,9 +55,6 @@ public final class ShineLayer {
     private static final RenderStateShard.ShaderStateShard SHADER_STATE =
             new RenderStateShard.ShaderStateShard(() -> shader);
 
-    private record Key(ResourceLocation texture, boolean doubleSided, ShineParams shine, ResourceLocation mask,
-                       int wearStep) { }
-
     private static final class Holder {
         volatile Optional<ShineParams> value = Optional.empty();
         volatile boolean loaded;
@@ -59,13 +66,26 @@ public final class ShineLayer {
     public static synchronized void register() {
         if (registered) return;
         registered = true;
+        IrisCompat.register();
         CoreShaderRegistrationCallback.EVENT.register(context ->
                 context.register(SHADER_ID, DefaultVertexFormat.NEW_ENTITY, loaded -> shader = loaded));
     }
 
-    /** Drops every cached finish so changed shine.json files are re-read; render types stay valid. */
+    /**
+     * Whether shine can draw: false while an Iris shader pack is active, because Iris replaces custom core shaders and
+     * the weapon would vanish; callers then use the matte cutout layer.
+     */
+    public static boolean available() {
+        return !IrisCompat.shaderPackInUse();
+    }
+
+    /**
+     * Drops every cached finish so changed shine.json files are re-read, and every shine render type (reload and
+     * disconnect run between frames; layers still held by a mesh stay valid).
+     */
     public static void clear() {
         FINISHES.clear();
+        TYPES.clear();
     }
 
     /**
@@ -105,21 +125,22 @@ public final class ShineLayer {
      */
     public static RenderType get(ResourceLocation texture, boolean doubleSided, ShineParams shine, ResourceLocation mask,
                                  int wearStep) {
-        return TYPES.computeIfAbsent(new Key(texture, doubleSided, shine, mask, wearStep), ShineLayer::create);
+        return TYPES.get(texture, doubleSided, shine, mask, wearStep);
     }
 
-    private static RenderType create(Key key) {
+    private static RenderType create(ResourceLocation texture, boolean doubleSided, ShineParams shine,
+                                     ResourceLocation mask, int wearStep) {
         RenderType.CompositeState state = RenderType.CompositeState.builder()
                 .setShaderState(SHADER_STATE)
-                .setTextureState(new RenderStateShard.TextureStateShard(key.texture(), false, false))
+                .setTextureState(new RenderStateShard.TextureStateShard(texture, false, false))
                 .setTransparencyState(RenderStateShard.NO_TRANSPARENCY)
-                .setCullState(key.doubleSided() ? RenderStateShard.NO_CULL : RenderStateShard.CULL)
+                .setCullState(doubleSided ? RenderStateShard.NO_CULL : RenderStateShard.CULL)
                 .setLightmapState(RenderStateShard.LIGHTMAP)
                 .setOverlayState(RenderStateShard.OVERLAY)
-                .setLayeringState(new ShineUniformShard(key.shine(), key.mask(), key.wearStep()))
+                .setLayeringState(new ShineUniformShard(shine, mask, wearStep))
                 .createCompositeState(true);
         return RenderType.create(
-                key.doubleSided() ? "csmc_shine_no_cull" : "csmc_shine",
+                doubleSided ? "csmc_shine_no_cull" : "csmc_shine",
                 DefaultVertexFormat.NEW_ENTITY,
                 VertexFormat.Mode.QUADS,
                 1536,

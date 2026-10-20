@@ -46,7 +46,7 @@ public final class BalanceModel {
         ZOMBIE("Zombie", 20, 0, 0),
         SKELETON("Skeleton", 20, 0, 0),
         CREEPER("Creeper", 20, 0, 0),
-        ENDERMAN("Enderman*", 40, 0, 0),
+        ENDERMAN("Enderman", 40, 0, 0),
         IRON_GOLEM("Iron golem", 100, 0, 0),
         WARDEN("Warden", 500, 0, 0),
         PLAYER("Player", 20, 0, 0),

@@ -2,6 +2,7 @@ package dev.csmc.client.mixin;
 
 import dev.csmc.client.CsmcClient;
 import dev.csmc.item.SkinnableWeapon;
+import dev.csmc.equipment.EquipmentRegistry;
 import java.util.Map;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.minecraft.client.KeyMapping;
@@ -18,7 +19,8 @@ abstract class InspectKeyMappingMixin {
         if (key.equals(CsmcClient.inspectKey())) {
             Minecraft client = Minecraft.getInstance();
             if (client.player != null && client.screen == null
-                    && client.player.getMainHandItem().getItem() instanceof SkinnableWeapon) {
+                    && (client.player.getMainHandItem().getItem() instanceof SkinnableWeapon
+                    || client.player.getMainHandItem().is(EquipmentRegistry.C4))) {
                 CsmcClient.queueInspect();
                 return null;
             }

@@ -8,8 +8,7 @@ import dev.csmc.client.thirdperson.grenades.GrenadePoseProvider;
 import dev.csmc.item.KnifeItem;
 import dev.csmc.network.KnifeEventPayload;
 import dev.csmc.thirdperson.melee.KnifePoseCurves;
-import java.util.HashMap;
-import java.util.Map;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
@@ -18,16 +17,18 @@ import net.minecraft.client.player.AbstractClientPlayer;
 
 /** Bridges accepted knife events and existing inspect/draw cues without changing weapon playback. */
 public final class MeleeAnimations {
-    private static final Map<Integer, ViewmodelCue> CUES = new HashMap<>();
+    private static final Int2ObjectOpenHashMap<ViewmodelCue> CUES = new Int2ObjectOpenHashMap<>();
 
     private MeleeAnimations() {}
 
     public static void initialize() {
         ThirdPersonPoses.register(new KnifePoseProvider());
         GrenadePoseProvider.initialize();
+        ButterflyNodeMotion.initialize();
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.level == null) return;
-            for (AbstractClientPlayer player : client.level.players()) sync(player);
+            var players = client.level.players();
+            for (int i = 0; i < players.size(); i++) sync(players.get(i));
         });
         ClientEntityEvents.ENTITY_UNLOAD.register((entity, level) -> CUES.remove(entity.getId()));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> CUES.clear());

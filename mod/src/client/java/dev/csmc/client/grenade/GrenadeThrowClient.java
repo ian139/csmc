@@ -133,7 +133,11 @@ public final class GrenadeThrowClient {
         if (wasPrimed && !INPUT.primed() && INPUT.thrown() == null) {
             // Cancelled (screen, focus, death, slot/item change): third-person viewers drop the cocked pose.
             ClientPlayNetworking.send(new GrenadePrimePayload(false));
-            ActionTimeline.start(player.getId(), ActionTimeline.Action.NONE, ActionTimeline.now(), 0.0, 0);
+            ActionTimeline.Entry action = ActionTimeline.current(player.getId());
+            if (action != null && (action.action() == ActionTimeline.Action.GRENADE_PRIME
+                    || action.action() == ActionTimeline.Action.GRENADE_THROW)) {
+                ActionTimeline.start(player.getId(), ActionTimeline.Action.NONE, ActionTimeline.now(), 0.0, 0);
+            }
         }
         if (INPUT.primedThisTick() && stack.getItem() instanceof GrenadeItem grenade) {
             primedAt = System.nanoTime();

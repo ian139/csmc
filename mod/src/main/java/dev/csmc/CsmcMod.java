@@ -4,6 +4,7 @@ import com.mojang.serialization.Codec;
 import dev.csmc.ballistics.Ballistics;
 import dev.csmc.data.WeaponRegistry;
 import dev.csmc.grenade.GrenadeRegistry;
+import dev.csmc.equipment.EquipmentRegistry;
 import dev.csmc.gloves.GloveSlot;
 import dev.csmc.item.GloveItem;
 import dev.csmc.item.GunItem;
@@ -115,6 +116,9 @@ public final class CsmcMod implements ModInitializer {
                         output.accept(SkinGameplay.WEAPON_CASE);
                         output.accept(SkinGameplay.INVENTORY_WEAPON_CASE);
                         GrenadeRegistry.ITEMS.values().forEach(output::accept);
+                        output.accept(EquipmentRegistry.HEALTHSHOT);
+                        output.accept(EquipmentRegistry.C4);
+                        output.accept(EquipmentRegistry.DEFUSE_KIT);
                     })
                     .build());
 
@@ -194,6 +198,7 @@ public final class CsmcMod implements ModInitializer {
         WeaponRegistry.register();
         Ballistics.register();
         GrenadeRegistry.initialize();
+        EquipmentRegistry.initialize();
         GunSystem.register();
         PayloadTypeRegistry.playC2S().register(GunActionPayload.TYPE, GunActionPayload.STREAM_CODEC);
         PayloadTypeRegistry.playS2C().register(GunRecoilPayload.TYPE, GunRecoilPayload.STREAM_CODEC);

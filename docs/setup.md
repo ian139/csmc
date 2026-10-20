@@ -406,6 +406,51 @@ tools/export-cs2-assets --grenades \
 
 Use `--weapons hegrenade,flashbang` to narrow that export. The optional extra archive supplies shared explosion audio absent from the CS2-specific index. Its referenced numbered chunks must also be present. Grenade export preserves existing firearm records; later firearm export preserves grenade records. Models, sounds and archive data remain outside the repository in the normal cache. Vanilla icons/sounds are used when a client has no local assets.
 
+## Equipment: healthshot, C4 and defuse kit
+
+Three equipment items are registered in the existing CSMC Firearms creative tab, alongside the grenades:
+
+| Item ID | Role |
+|---|---|
+| `csmc:healthshot` | Single-use heal, injected by holding use. |
+| `csmc:c4` | Placed bomb with a timed fuse. |
+| `csmc:defuse_kit` | Reusable passive kit that shortens defusing. |
+
+Each recipe is a shapeless crafting-grid recipe (any arrangement) that yields one item.
+
+| Item ID | Ingredients |
+|---|---|
+| `csmc:healthshot` | Glass bottle, iron nugget, glistering melon slice |
+| `csmc:c4` | TNT, redstone dust, copper ingot, iron ingot |
+| `csmc:defuse_kit` | Shears, redstone dust, iron ingot |
+
+### Healthshot
+
+- Hold use to inject. The inject takes 38 ticks (1.9 seconds), matching the authored injection clip.
+- On completion, heal 10 health points. Healing never exceeds maximum health (no overheal). The item is consumed when the inject completes.
+- Releasing use, switching the held item or slot, or dying cancels the inject and keeps the item.
+- After each completed inject, a 20-tick (1 second) cooldown blocks the next inject.
+
+### C4
+
+- Hold use while looking at the top face of a solid block within reach. After 3 seconds the C4 is planted on that face and one item is consumed. Releasing use before 3 seconds cancels the plant and keeps the item.
+- The fuse lasts 40 seconds from the plant.
+- On detonation, the blast damages entities within an 8-block radius with CS-style Gaussian falloff: damage decreases with distance and ends at the radius.
+- Damage follows the server's PvP, team and owner rules. Players excluded by those rules are never damaged by the blast.
+- Terrain is not destroyed by default. Setting the gamerule `csmcC4Breaking` to `true` opts C4 blasts into terrain damage through the existing BlockDamage policy. `csmcBlockBreaking` must also be enabled for terrain to break.
+- The fuse pauses while the planted C4's chunk is unloaded and resumes when the chunk loads.
+
+### Defuse
+
+- Hold use on a planted C4 for 10 seconds. With a defuse kit anywhere in your inventory, the hold takes 5 seconds.
+- Releasing use or any other interruption resets defuse progress to zero; the next attempt starts over.
+- A completed defuse removes the planted C4 without an explosion.
+- The defuse kit is not consumed, so one kit can defuse any number of bombs.
+
+### Not implemented
+
+The riot shield, Danger Zone equipment (bump mine, breach charge, tablet, tactical-awareness grenade, zone repulsor, rockets and launchers), fists, melee tools, snowball and parachute are outside this scope. The local CS2 export does not contain complete models, clips or definitions for them.
+
 ## Knife export (`--knives`)
 
 Export all 22 knife types (CT/T defaults plus the 20 ★ knives; `knifegg`, `knife_twinblade` and the hidden `default` are excluded):

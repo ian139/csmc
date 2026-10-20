@@ -1,6 +1,7 @@
 package dev.csmc.client.thirdperson;
 
 import dev.csmc.client.thirdperson.blend.MovementLayer;
+import dev.csmc.client.thirdperson.blend.HeldItemPoseCorrection;
 import dev.csmc.thirdperson.blend.PoseSmoother;
 import dev.csmc.thirdperson.blend.PoseFrame;
 import net.minecraft.client.Minecraft;
@@ -21,6 +22,7 @@ public final class ThirdPersonPoseApplier {
 
     public static void apply(HumanoidModel<?> model, LivingEntity entity, float limbSwing, float limbSwingAmount,
             float ageInTicks) {
+        HeldItemPoseCorrection.clear();
         if (!(entity instanceof AbstractClientPlayer player)) return;
         if (player.isSpectator() || player.isSleeping()) {
             forget(player.getId());
@@ -54,14 +56,17 @@ public final class ThirdPersonPoseApplier {
                 rightHanded ? SMOOTHED.leftArmZ : -SMOOTHED.leftArmZ, SMOOTHED.leftArmWeight);
         model.body.yRot += SMOOTHED.bodyYOffset;
         model.head.xRot += SMOOTHED.headXOffset;
+        HeldItemPoseCorrection.applied(model, player, SMOOTHED.rightArmWeight);
     }
 
     public static void forget(int entityId) {
+        HeldItemPoseCorrection.clear();
         SMOOTHER.forget(entityId);
         MovementLayer.forget(entityId);
     }
 
     public static void clear() {
+        HeldItemPoseCorrection.clear();
         SMOOTHER.clear();
         MovementLayer.clear();
     }

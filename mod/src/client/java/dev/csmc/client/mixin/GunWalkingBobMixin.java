@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.csmc.item.GunItem;
+import dev.csmc.item.KnifeItem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.GameRenderer;
@@ -29,10 +30,12 @@ abstract class GunWalkingBobMixin {
         LocalPlayer heldBy = minecraft.player;
         if (heldBy == null || !(minecraft.getCameraEntity() instanceof Player player)
                 || !(heldBy.getMainHandItem().getItem() instanceof GunItem
-                || heldBy.getOffhandItem().getItem() instanceof GunItem)) return true;
+                || heldBy.getOffhandItem().getItem() instanceof GunItem
+                || heldBy.getMainHandItem().getItem() instanceof KnifeItem
+                || heldBy.getOffhandItem().getItem() instanceof KnifeItem)) return true;
 
-        // Vanilla shares this pose between hands: a gun in either hand attenuates both hands.
-        // With no gun in either hand, knives, grenades, other items and empty hands are unchanged.
+        // Vanilla shares this pose between hands: a gun or knife attenuates both hands.
+        // Grenades, other items and empty hands alone remain unchanged.
         // Match 1.21.1 GameRenderer.bobView with gentler amplitude and slower walking phase.
         float walkDelta = player.walkDist - player.walkDistO;
         float phase = -(player.walkDist + walkDelta * partialTick) * CSMC_GUN_WALKING_BOB_SPEED;

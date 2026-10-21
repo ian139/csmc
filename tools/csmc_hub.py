@@ -1,28 +1,32 @@
 #!/usr/bin/env python3
 """Generate the csmc_hub data pack: spawn hub, game portals and world policing (Minecraft 1.21.1).
 
-One void-superflat world hosts three places: this hub, the PvE arena (csmc_arena) and the
-Workshop 1v1 arena (workshop). The old indoor PvP mirror (csmc_pvp) is NOT part of it.
-The hub owns the server-wide rules and the policing of all three areas; see docs/hub.md.
+One void-superflat world hosts four places: this hub, the PvE arena (csmc_arena), the Workshop 1v1 arena
+(workshop) and the surf course (csmc_surf). The old indoor PvP mirror (csmc_pvp) is NOT part of it.
+The hub owns the server-wide rules and the policing of all four areas; see docs/hub.md.
 
-python3 tools/csmc_hub.py --world /abs/path/to/world [--floor 100] [--pve-floor 232] [--workshop-floor 64]
+python3 tools/csmc_hub.py --world /abs/path/to/world [--floor 100] [--pve-floor 232] [--workshop-floor 64] [--surf-floor 190]
 
-Install order (the three generators may be run in any order, but the console order matters):
+Install order (the four generators may be run in any order, but the console order matters):
   1. python3 tools/csmc_arena.py --world W; python3 tools/csmc_workshop_arena.py --world W;
-     python3 tools/csmc_hub.py --world W
+     python3 tools/csmc_surf.py --world W; python3 tools/csmc_hub.py --world W
+     (--surf-floor here must equal the --floor given to csmc_surf.py)
   2. /reload
-  3. /function csmc_arena:setup, /function workshop:setup, /function csmc_hub:setup
+  3. /function csmc_arena:setup, /function workshop:setup, /function csmc_surf:setup, /function csmc_hub:setup
      (hub setup runs LAST: it pins the server-wide gamerules and the world spawn)
   4. wait for the forceloaded chunks
-  5. /function csmc_arena:build_all, /function workshop:build_all, /function csmc_hub:build
+  5. /function csmc_arena:build_all, /function workshop:build_all, /function csmc_surf:build_all,
+     /function csmc_hub:build
      (hub build runs last as well: it also repairs shop and visitor villagers and adds the return plates)
 Administrators are the players carrying tag `csmc_admin` (/tag NAME add csmc_admin); everybody
-else is forced into adventure mode, kept inside the three areas and cannot be hurt in safe zones.
+else is forced into adventure mode and kept inside the four areas. Nobody can be hurt in safe zones
+(the hub, the two arena lobbies and the whole surf course).
 
 The hub adds no Java of its own and no command blocks. `csmc_hub:tick` is registered in #minecraft:tick and
 also polls the pressure plates, so there is no redstone to break. It does need the mod's per-player movement
-override (tag csmc_movement_<mode>): every player gets csmc_movement_bhop outside the two arenas and
-csmc_movement_competitive inside them.
+override (tag csmc_movement_<mode>): every player, administrators included, gets csmc_movement_surf inside the
+surf course, csmc_movement_competitive inside the two arenas and csmc_movement_bhop everywhere else. Each
+player carries exactly one csmc_movement_* tag at a time.
 """
 import argparse
 import json
@@ -31,6 +35,7 @@ import shutil
 from pathlib import Path
 
 from csmc_arena import A_HI, A_LO, CX as PVE_CX, L_X0, L_X1, L_Z0, L_Z1, fill, tellraw, text
+from csmc_surf import DEFAULT_FLOOR as SURF_DEFAULT_FLOOR, NS as SURF_NS, geometry as surf_geometry
 from csmc_workshop_map import bounds as workshop_bounds
 
 NS = 'csmc_hub'
@@ -109,7 +114,7 @@ def label(x, y, z, title, subtitle, color, scale):
             f'translation:[0f,0f,0f],scale:[{scale}f,{scale}f,{scale}f]}}}}')
 
 
-def build(floor, pve_floor, ws_floor):
+def build(floor, pve_floor, ws_floor, surf_floor):
     # ---- geometry shared by build and tick ---------------------------------------------------
     hub = (CX - RADIUS, floor - 6, CZ - RADIUS, CX + RADIUS, floor + 20, CZ + RADIUS)
     spawn_block = (CX, floor + 1, CZ + 14)
@@ -128,7 +133,14 @@ def build(floor, pve_floor, ws_floor):
     ws_spawnpoint = f'48 {ws_floor + 1} -20 90'
     ws_return = (52, ws_floor + 1, -9)
 
+    surf = surf_geometry(surf_floor)
+    surf_box = surf['box']
+    surf_start_return = surf['hub_plate_start']
+    surf_finish_return = surf['hub_plate_finish']
+
+    # Portal row on the north side: three gates 7 wide with 2-block gaps (x -62..-56, -53..-47, -44..-38).
     pve_plate = (CX - 9, floor + 1, CZ - 13)
+    surf_plate = (CX, floor + 1, CZ - 13)
     ws_plate = (CX + 9, floor + 1, CZ - 13)
 
     f: dict[str, list[str]] = {}
@@ -192,8 +204,9 @@ def build(floor, pve_floor, ws_floor):
     for k in range(12):
         a = math.radians(30 * k + 15)
         x, z = CX + round(15.5 * math.cos(a)), CZ + round(15.5 * math.sin(a))
-        if not any(abs(x - px) <= 3 and abs(z - pz) <= 3 for px, _, pz in (pve_plate, ws_plate)):
+        if not any(abs(x - px) <= 3 and abs(z - pz) <= 3 for px, _, pz in (pve_plate, surf_plate, ws_plate)):
             b.append(f'setblock {x} {floor} {z} minecraft:sea_lantern')
+    # Lamp posts on radius 19; the north one (CX, CZ - 19) stands just behind the surf gate frame, off its pad.
     for k in range(8):
         a = math.radians(45 * k)
         x, z = CX + round(19 * math.cos(a)), CZ + round(19 * math.sin(a))
@@ -211,12 +224,14 @@ def build(floor, pve_floor, ws_floor):
     gates = (
         (pve_plate, 'orange', 'sea_lantern', 'PvE ARENA', 'gold', 'Mob waves, 60 s', 'Kills earn cases',
          ('PvE ARENA', 'vs. mob waves', 'Step on the', 'glowing plate')),
+        (surf_plate, 'purple', 'sea_lantern', 'SURF', 'light_purple', 'Five-stage course', 'Beat your best time',
+         ('SURF', 'Ramps and strafes', 'Step on the', 'glowing plate')),
         (ws_plate, 'light_blue', 'sea_lantern', '1v1 WORKSHOP', 'aqua', 'am_grass2 duel + shop', 'Win to earn nuggets',
          ('1v1 WORKSHOP', 'Duel and trade', 'Step on the', 'glowing plate')),
     )
     for (px, py, pz), color, backing, title, title_color, tip1, tip2, sign_lines in gates:
         sx = px
-        body = {'orange': 'orange_concrete', 'light_blue': 'light_blue_concrete'}[color]
+        body = {'orange': 'orange_concrete', 'purple': 'purple_concrete', 'light_blue': 'light_blue_concrete'}[color]
         glass = f'{color}_stained_glass'
         gz0, gz1 = CZ - 18, CZ - 17
         b += [
@@ -245,9 +260,11 @@ def build(floor, pve_floor, ws_floor):
     f['build'] += [f'function {NS}:build_returns', f'function {NS}:fix_villagers',
                    f'setworldspawn {spawn_block[0]} {spawn_block[1]} {spawn_block[2]} 180']
 
-    # ---- return plates inside the two lobbies --------------------------------------------------
+    # ---- return plates inside the two lobbies and on the surf start platform and finish pad -----
     rx, ry, rz = pve_return
     wx, wy, wz = ws_return
+    sx, sy, sz = surf_start_return
+    ex, ey, ez = surf_finish_return
     f['build_returns'] = [
         # PvE lobby: the rainbow floor needs a white pad; the sign stands beside the plate, not in front of it.
         fill(rx - 1, ry - 1, rz - 1, rx + 1, ry - 1, rz + 1, 'white_concrete'),
@@ -259,9 +276,21 @@ def build(floor, pve_floor, ws_floor):
         f'setblock {wx} {wy - 1} {wz} minecraft:sea_lantern',
         f'setblock {wx} {wy} {wz} minecraft:stone_pressure_plate',
         standing_sign(wx + 2, wy, wz - 2, 8, [('BACK TO HUB', {'bold': True}), ('Step on the', {}), ('glowing plate', {}), ('', {})]),
+        # Surf start platform (white floor): lime pad, sign faces west towards the course spawn.
+        fill(sx - 1, sy - 1, sz - 1, sx + 1, sy - 1, sz + 1, 'lime_concrete'),
+        f'setblock {sx} {sy - 1} {sz} minecraft:sea_lantern',
+        f'setblock {sx} {sy} {sz} minecraft:stone_pressure_plate',
+        standing_sign(sx + 2, sy, sz + 2, 4, [('BACK TO HUB', {'bold': True}), ('Step on the', {}), ('glowing plate', {}), ('', {})]),
+        # Surf finish pad: lime pad, sign faces north towards the arriving riders.
+        fill(ex - 1, ey - 1, ez - 1, ex + 1, ey - 1, ez + 1, 'lime_concrete'),
+        f'setblock {ex} {ey - 1} {ez} minecraft:sea_lantern',
+        f'setblock {ex} {ey} {ez} minecraft:stone_pressure_plate',
+        standing_sign(ex + 2, ey, ez - 2, 8, [('BACK TO HUB', {'bold': True}), ('Step on the', {}), ('glowing plate', {}), ('', {})]),
         # Labels belong to the hub pack, so rebuilding the hub never duplicates them.
         label(centre(rx), ry + 2.5, centre(rz), 'BACK TO HUB', None, 'green', 2),
         label(centre(wx), wy + 2.5, centre(wz), 'BACK TO HUB', None, 'green', 2),
+        label(centre(sx), sy + 2.5, centre(sz), 'BACK TO HUB', None, 'green', 2),
+        label(centre(ex), ey + 2.5, centre(ez), 'BACK TO HUB', None, 'green', 2),
     ]
 
     # ---- villagers: every shop/visitor villager is permanent, silent, inert and unkillable ----
@@ -287,13 +316,19 @@ def build(floor, pve_floor, ws_floor):
         ]
     f['to_pve'] = arrive(pve_spawn, pve_spawnpoint, 'PvE Arena lobby', 'gold')
     f['to_workshop'] = arrive(ws_spawn, ws_spawnpoint, '1v1 Workshop lobby', 'aqua')
+    # The surf pack owns its start: to_start resets the run, teleports and sets the spawnpoint.
+    f['to_surf'] = [
+        'playsound minecraft:entity.enderman.teleport master @s ~ ~ ~ 0.6 1.2',
+        f'function {SURF_NS}:to_start',
+        'title @s actionbar ' + text('Surf course', color='light_purple', bold=True),
+    ]
     f['to_hub'] = arrive(hub_spawn, hub_spawnpoint, 'Hub', 'green')
     f['return_to_hub'] = [f'tp @s {hub_spawn}', f'spawnpoint @s {hub_spawnpoint}',
                           tellraw('@s', {'text': 'Returned to the hub: you left the playable area.', 'color': 'yellow'})]
 
     # ---- policing: every tick ---------------------------------------------------------------
-    boxes = (hub, pve_arena, pve_lobby, ws_map, ws_lobby)
-    safe_boxes = (hub, pve_lobby, ws_lobby)
+    boxes = (hub, pve_arena, pve_lobby, ws_map, ws_lobby, surf_box)
+    safe_boxes = (hub, pve_lobby, ws_lobby, surf_box)
     outside = ' '.join(f'unless entity @s[{box_selector(box)}]' for box in boxes)
     not_safe = ' '.join(f'unless entity @s[{box_selector(box)}]' for box in safe_boxes)
     f['safe'] = [
@@ -302,32 +337,38 @@ def build(floor, pve_floor, ws_floor):
         'tag @s add csmc_safe',
     ]
     f['leave_safe'] = ['effect clear @s minecraft:resistance', 'tag @s remove csmc_safe']
-    # Movement mode per player (csmc_movement_<mode> tag overrides the gamerule): auto-bhop everywhere except
-    # inside the two arenas. The tag must be the only csmc_movement_* tag, because the mod picks the first in
-    # off, competitive, bhop, surf order. Re-tagging only happens on a change so the client is not resynced.
+    # Movement mode per player, administrators included (csmc_movement_<mode> tag overrides the gamerule):
+    # surf on the surf course, competitive inside the two arenas, auto-bhop everywhere else. The tag must be the
+    # only csmc_movement_* tag, because the mod picks the first in off, competitive, bhop, surf order; set_<mode>
+    # strips every other one. Re-tagging only happens on a change so the client is not resynced.
+    all_modes = ('off', 'competitive', 'bhop', 'surf')
     arenas = (pve_arena, ws_map)
-    in_arena = ' '.join(f'unless entity @s[{box_selector(box)}]' for box in arenas)
-    for mode in ('bhop', 'competitive'):
-        others = ','.join(f'tag=!csmc_movement_{m}' for m in ('off', 'competitive', 'bhop', 'surf') if m != mode)
-        f[f'set_{mode}'] = [f'tag @s remove csmc_movement_{m}' for m in ('off', 'competitive', 'bhop', 'surf') if m != mode]
+    not_bhop = ' '.join(f'unless entity @s[{box_selector(box)}]' for box in (*arenas, surf_box))
+    for mode in ('bhop', 'competitive', 'surf'):
+        others = ','.join(f'tag=!csmc_movement_{m}' for m in all_modes if m != mode)
+        f[f'set_{mode}'] = [f'tag @s remove csmc_movement_{m}' for m in all_modes if m != mode]
         f[f'set_{mode}'].append(f'tag @s add csmc_movement_{mode}')
         f[f'check_{mode}'] = [f'execute unless entity @s[tag=csmc_movement_{mode},{others}] run function {NS}:set_{mode}']
     f['tick'] = [
         # Spectators are left alone (Workshop restores spectator mode for players who were spectating).
         f'execute as @a[tag=!{ADMIN},gamemode=!adventure] unless entity @s[gamemode=spectator] run gamemode adventure',
-        # Void world: anything outside the union of the three areas (which includes everything below y 40) goes home.
+        # Void world: anything outside the union of the four areas (which includes everything below y 40) goes home.
         f'execute as @a[tag=!{ADMIN}] at @s {outside} run function {NS}:return_to_hub',
         f'execute as @a[tag=csmc_safe] at @s {not_safe} run function {NS}:leave_safe',
         *[f'execute as @a[{box_selector(box)}] run function {NS}:safe' for box in safe_boxes],
-        # Auto-bhop in the hub, the lobbies and in transit; competitive (no auto-bhop) inside the arenas.
-        *[f'execute as @a[tag=!{ADMIN},{box_selector(box)}] run function {NS}:check_competitive' for box in arenas],
-        f'execute as @a[tag=!{ADMIN}] at @s {in_arena} run function {NS}:check_bhop',
+        # Surf on the course, competitive (no auto-bhop) inside the arenas, auto-bhop in the hub, lobbies and transit.
+        f'execute as @a[{box_selector(surf_box)}] run function {NS}:check_surf',
+        *[f'execute as @a[{box_selector(box)}] run function {NS}:check_competitive' for box in arenas],
+        f'execute as @a at @s {not_bhop} run function {NS}:check_bhop',
         f'kill @e[type=minecraft:item,{box_selector(hub)}]',
         f'function {NS}:fix_villagers',
         plate_check(pve_plate, 'to_pve'),
+        plate_check(surf_plate, 'to_surf'),
         plate_check(ws_plate, 'to_workshop'),
         plate_check(pve_return, 'to_hub'),
         plate_check(ws_return, 'to_hub'),
+        plate_check(surf_start_return, 'to_hub'),
+        plate_check(surf_finish_return, 'to_hub'),
     ]
     return f
 
@@ -338,6 +379,7 @@ def main():
     parser.add_argument('--floor', type=int, default=100, help='Y of the hub floor (hub box is floor-6..floor+20)')
     parser.add_argument('--pve-floor', type=int, default=232, help='--floor given to csmc_arena.py')
     parser.add_argument('--workshop-floor', type=int, default=64, help='--floor given to csmc_workshop_arena.py')
+    parser.add_argument('--surf-floor', type=int, default=SURF_DEFAULT_FLOOR, help='--floor given to csmc_surf.py')
     args = parser.parse_args()
     pack = args.world.resolve() / 'datapacks' / NS
     if pack.exists():
@@ -346,7 +388,7 @@ def main():
     functions.mkdir(parents=True)
     (pack / 'pack.mcmeta').write_text(json.dumps(
         {'pack': {'pack_format': 48, 'description': 'CSMC hub, portals and world policing'}}, indent=2) + '\n')
-    for name, commands in build(args.floor, args.pve_floor, args.workshop_floor).items():
+    for name, commands in build(args.floor, args.pve_floor, args.workshop_floor, args.surf_floor).items():
         (functions / f'{name}.mcfunction').write_text('\n'.join(commands) + '\n')
     tick = pack / 'data' / 'minecraft' / 'tags' / 'function'
     tick.mkdir(parents=True)

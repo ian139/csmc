@@ -193,7 +193,7 @@ def build(floor):
         for px in (x0, x1):
             b += [fill(px, y, far, px, y + 4, far, 'quartz_pillar'), f'setblock {px} {y + 5} {far} minecraft:sea_lantern']
         cx = (x0 + x1) // 2
-        sign_z = far - out                        # the block in front of the wall
+        sign_z = far                              # directly in front of the wall, with solid backing
         facing = 'south' if end == 'N' else 'north'
         if k == 0:
             continue

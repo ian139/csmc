@@ -297,7 +297,7 @@ def build(floor):
     f['begin'] = [
         'scoreboard players set @s surf_state 1',
         'scoreboard players set @s surf_time 0',
-        'playsound minecraft:entity.experience_orb.pickup master @s ~ ~ ~ 1 1.5',
+        'execute at @s run playsound minecraft:entity.experience_orb.pickup master @s ~ ~ ~ 1 1.5',
     ]
     f['hud_run'] = [
         f'function {NS}:calc_time',
@@ -319,7 +319,7 @@ def build(floor):
         f[f'reach_{k}'] = [
             f'scoreboard players set @s surf_cp {k}',
             f'function {NS}:calc_time',
-            'playsound minecraft:block.note_block.chime master @s ~ ~ ~ 1 1.4',
+            'execute at @s run playsound minecraft:block.note_block.chime master @s ~ ~ ~ 1 1.4',
             tellraw('@s', {'text': f'Checkpoint {k}/{CP_COUNT} ', 'color': 'aqua', 'bold': True},
                     {'text': 'reached at ', 'color': 'gray', 'bold': False},
                     {'score': {'name': '@s', 'objective': 'surf_sec'}, 'color': 'white', 'bold': False},
@@ -337,7 +337,7 @@ def build(floor):
         'execute if score #pb surf_tmp matches 1 run scoreboard players operation @s surf_best = @s surf_time',
         f'function {NS}:calc_time',
         f'function {NS}:calc_best',
-        'playsound minecraft:ui.toast.challenge_complete master @s ~ ~ ~ 1 1',
+        'execute at @s run playsound minecraft:ui.toast.challenge_complete master @s ~ ~ ~ 1 1',
         'title @s times 5 70 20',
         'title @s subtitle ' + json.dumps([*clock('', color='white', bold=True)], separators=(',', ':')),
         'title @s title ' + text('FINISH!', color='gold', bold=True),
@@ -352,7 +352,7 @@ def build(floor):
     f['to_checkpoint'] = [
         'execute unless score @s surf_cp matches 0.. run scoreboard players set @s surf_cp 0',
         *[f'execute if score @s surf_cp matches {k} run tp @s {pad_spawn(k, ys)}' for k in range(CP_COUNT + 1)],
-        'playsound minecraft:entity.enderman.teleport master @s ~ ~ ~ 0.6 1.2',
+        'execute at @s run playsound minecraft:entity.enderman.teleport master @s ~ ~ ~ 0.6 1.2',
         'execute unless score @s surf_cp matches 0 run ' + actionbar(
             {'text': 'You fell. Back to checkpoint ', 'color': 'yellow'}, sc('surf_cp', **white)),
     ]
@@ -361,7 +361,7 @@ def build(floor):
         f'tp @s {g["spawn"]}',
         f'spawnpoint @s {g["spawnpoint"]}',
         f'function {NS}:ready',
-        'playsound minecraft:entity.enderman.teleport master @s ~ ~ ~ 0.6 1.2',
+        'execute at @s run playsound minecraft:entity.enderman.teleport master @s ~ ~ ~ 0.6 1.2',
     ]
 
     # Catch planes: five vertical slabs that together cover the whole course width, each with the plane of its

@@ -179,6 +179,13 @@ class SurfTimerTest(unittest.TestCase):
         self.functions = csmc_surf.build(SURF_FLOOR)
         self.tick = self.functions['tick']
 
+    def test_sounds_are_positioned_at_the_player_even_after_a_teleport(self):
+        sounds = [line for commands in self.functions.values() for line in commands if 'playsound ' in line]
+        self.assertTrue(sounds)
+        for line in sounds:
+            with self.subTest(command=line):
+                self.assertTrue(line.startswith('execute at @s run playsound '), line)
+
     def test_each_checkpoint_requires_the_previous_checkpoint(self):
         for k in range(1, csmc_surf.CP_COUNT):
             with self.subTest(checkpoint=k):

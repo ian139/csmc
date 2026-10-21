@@ -2,7 +2,7 @@
 
 CSMC ships Python generators in `tools/` that write command-block data packs into a Minecraft world: a PvE wave
 arena, a 1v1 PvP mirror of it, a separate Workshop-map 1v1 arena with a nugget shop, and a surf course with checkpoints and a timer. The packs contain only
-Minecraft blocks, command blocks and functions; the repository contains no Valve assets. For the hub that ties
+Minecraft blocks, command blocks, functions and (for surf) the mod's `csmc:surf_ramp` blocks; the repository contains no Valve assets. For the hub that ties
 arenas together, see [hub.md](hub.md).
 
 Requirements common to these packs: Python 3, a server (or integrated LAN world) with `enable-command-block=true` in

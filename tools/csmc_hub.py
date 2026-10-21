@@ -219,7 +219,7 @@ def build(floor, pve_floor, ws_floor, surf_floor):
               fill(x, floor + 3, z, x, floor + 3, z, 'spruce_planks'),
               fill(x, floor + 1, z, x, floor + 2, z, 'stripped_oak_log[axis=y]'),
               fill(x + 1, floor + 1, z + 1, x + 1, floor + 2, z + 1, 'stripped_oak_log[axis=y]')]
-    b.append(label(centre(CX), floor + 8, centre(CZ), 'CSMC HUB', 'Step on a glowing plate', 'gold', 5))
+    b.append(label(centre(CX), floor + 8, centre(CZ), 'CSMC HUB', 'Step on a glowing plate', 'gold', 3))
 
     gates = (
         (pve_plate, 'orange', 'sea_lantern', 'PvE ARENA', 'gold', 'Mob waves, 60 s', 'Kills earn cases',
@@ -253,7 +253,7 @@ def build(floor, pve_floor, ws_floor, surf_floor):
                       [(title, {'bold': True}), (tip1, {}), (tip2, {}), ('', {})]),
             wall_sign(sx + 3, floor + 3, gz1 + 1, 'south',
                       [(title, {'bold': True}), ('Step on the', {}), ('glowing plate', {}), ('to teleport', {})]),
-            label(centre(sx), floor + 11, gz1 + 1.5, title, tip1, title_color, 4),
+            label(centre(sx), floor + 10, gz1 + 1.5, title, tip1, title_color, 2.5),
         ]
     f['build'] = b
     # Re-assert the hub world spawn: re-running workshop:setup would otherwise move it to the Workshop lobby.

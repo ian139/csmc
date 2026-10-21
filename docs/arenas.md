@@ -1,11 +1,11 @@
 # Arenas
 
 CSMC ships Python generators in `tools/` that write command-block data packs into a Minecraft world: a PvE wave
-arena, a 1v1 PvP mirror of it, and a separate Workshop-map 1v1 arena with a nugget shop. The packs contain only
+arena, a 1v1 PvP mirror of it, a separate Workshop-map 1v1 arena with a nugget shop, and a surf course with checkpoints and a timer. The packs contain only
 Minecraft blocks, command blocks and functions; the repository contains no Valve assets. For the hub that ties
 arenas together, see [hub.md](hub.md).
 
-Requirements common to all three: Python 3, a server (or integrated LAN world) with `enable-command-block=true` in
+Requirements common to these packs: Python 3, a server (or integrated LAN world) with `enable-command-block=true` in
 `server.properties`, and a restart after changing it. CSMC guns, knives and cases work in the arenas; players should
 have exported their own CS2 assets ([install.md](install.md)) to see the real models and hear the real sounds.
 
@@ -112,3 +112,15 @@ numerical checks compared the generated brush, ramp and prop occupancy with the
 pinned source and private collision measurements. Rendered views confirmed the
 open-air arena and separate three-stall lobby. Manual ramp traversal and
 pixel-identical Workshop art remain unverified.
+
+## Surf course (function data pack)
+
+`python3 tools/csmc_surf.py --world /absolute/path/to/world [--floor 190]` writes the `csmc_surf` data pack. There are no rounds or kill scoring, just per-player timed runs. It uses functions, not command blocks, and needs `allow-flight=true` and the CSMC mod: the geometry uses `/csmc surf ramp` and `/csmc surf ridge`. The hub world's arenas additionally require `enable-command-block=true`. If changing `--floor`, pass the same value as the hub generator's `--surf-floor`. See [hub.md](hub.md#install-order): run `csmc_surf:setup`, wait for the forceloaded chunks, then `csmc_surf:build_all`, with hub setup/build last.
+
+- **Layout:** box x -300..-120, y 150..230, z -6..126. The start platform is at the north end (z 0..19), spawn `-281.5 190 8.5` facing south. Five stages, each an 80-block ramp along z 20..99, alternate between the two ends: start (north) → stage 1 → checkpoint 1 (south, z 100..119) → stage 2 → checkpoint 2 (north) → stage 3 → checkpoint 3 (south) → stage 4 → checkpoint 4 (north) → stage 5 → finish pad (south, x -154..-124, z 100..119, walking y 175). Each pad lies 3 blocks lower than the one before. The whole course is lit so the ramps stay readable at night.
+- **Restart:** a plate at `-151 175 115` on the finish pad returns you to the start platform and resets the run.
+- **Timer:** standing on the start platform readies a run, and leaving it starts the timer. Reaching the finish after checkpoint 4 stops it. Times display seconds and hundredths at 20-tick resolution (0.05 s), for example `12.35 s`.
+- **Checkpoints:** each player has a checkpoint count (`surf_cp`): 0 at the start, 1 to 4 at the checkpoints and 5 at the finish. Pads only advance the next checkpoint in course order. Each checkpoint is announced in chat with its time; falling returns the player there.
+- **Best time:** each player's personal best (`surf_best`) persists with the world. The actionbar shows the run's time, checkpoint count and best while running, and the finish time and best after the finish, with a new-record message when the best is beaten.
+- **Falls:** falling into a stage's catch plane (20 blocks under its pad) returns you to your last checkpoint, facing along the next channel. Before checkpoint 1 that is the start platform.
+- **Hub policing:** the whole course box is a safe zone (see the policing table in [hub.md](hub.md#policing-all-areas-every-tick)). A non-admin outside the union of all boxes is sent to the hub. Inside the course box every player holds the `csmc_movement_surf` tag.

@@ -17,7 +17,8 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(GameRenderer.class)
 abstract class GunWalkingBobMixin {
-    @Unique private static final float CSMC_GUN_WALKING_BOB_SCALE = 0.25F;
+    @Unique private static final float CSMC_GUN_WALKING_BOB_SCALE = 0.08F;
+    @Unique private static final float CSMC_GUN_WALKING_BOB_SPEED = 0.5F;
 
     @Shadow @Final private Minecraft minecraft;
 
@@ -32,9 +33,9 @@ abstract class GunWalkingBobMixin {
 
         // Vanilla shares this pose between hands: a gun in either hand attenuates both hands.
         // With no gun in either hand, knives, grenades, other items and empty hands are unchanged.
-        // Match 1.21.1 GameRenderer.bobView, scaling only its interpolated walking amplitude.
+        // Match 1.21.1 GameRenderer.bobView with gentler amplitude and slower walking phase.
         float walkDelta = player.walkDist - player.walkDistO;
-        float phase = -(player.walkDist + walkDelta * partialTick);
+        float phase = -(player.walkDist + walkDelta * partialTick) * CSMC_GUN_WALKING_BOB_SPEED;
         float amplitude = Mth.lerp(partialTick, player.oBob, player.bob) * CSMC_GUN_WALKING_BOB_SCALE;
         poses.translate(Mth.sin(phase * (float) Math.PI) * amplitude * 0.5F,
                 -Math.abs(Mth.cos(phase * (float) Math.PI) * amplitude), 0.0F);

@@ -125,6 +125,7 @@ tools/           Python tooling (flat; tools import each other by sibling name)
 | [docs/arenas.md](docs/arenas.md) | PvE, PvP and Workshop 1v1 arena generators |
 | [docs/hub.md](docs/hub.md) | Hub |
 | [docs/server.md](docs/server.md) | Hosting a dedicated server |
+| [docs/web-client.md](docs/web-client.md) | Browser-native WebGL/WebGPU client & Fabric 1.21.1 protocol bridge (`web/`) |
 | [docs/dev/packaging.md](docs/dev/packaging.md) | Release packaging for maintainers |
 | [docs/dev/asset-export.md](docs/dev/asset-export.md) | CS2 exporter reference: modes, cache layout, manifest records |
 | [docs/dev/cs2-data.md](docs/dev/cs2-data.md) | CS2 data research |

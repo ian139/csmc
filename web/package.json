@@ -1,0 +1,20 @@
+{
+  "name": "rowdycraft-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Browser-native WebGL/WebGPU client and Fabric 1.21.1 protocol bridge for CSMC (RowdyCraft design)",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "minecraft-protocol": "^1.68.0",
+    "prismarine-chunk": "^1.41.0",
+    "prismarine-registry": "^1.12.0",
+    "three": "^0.187.0",
+    "vec3": "^0.1.10",
+    "ws": "^8.18.2"
+  }
+}

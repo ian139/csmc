@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RowdyCraft — Browser WebGL</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "/vendor/three/build/three.module.js",
+          "three/addons/": "/vendor/three/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <!-- Lobby Screen (PR #1 RowdyCraft design) -->
+    <div id="lobby">
+      <canvas id="scene" aria-hidden="true"></canvas>
+      <main class="menu">
+        <h1 class="title">
+          <canvas id="logo" role="img" aria-label="RowdyCraft"></canvas>
+          <button type="button" id="splash" aria-describedby="splash-tip">rowdy crew</button>
+        </h1>
+
+        <form id="join-form" class="join-form">
+          <label for="username-input">Username</label>
+          <input
+            id="username-input"
+            type="text"
+            maxlength="16"
+            placeholder="Player"
+            autocomplete="off"
+            spellcheck="false"
+          />
+
+          <label>Arena / Server</label>
+          <div class="mode-strip" role="radiogroup" aria-label="Game mode">
+            <button type="button" class="mode-btn active" data-mode="sandbox" data-map="surf_rowdy">
+              Surf Course
+            </button>
+            <button type="button" class="mode-btn" data-mode="sandbox" data-map="outpost_pvp">
+              Outpost PvP
+            </button>
+            <button type="button" class="mode-btn" data-mode="fabric" data-map="fabric_live">
+              Fabric 1.21.1
+            </button>
+          </div>
+
+          <div id="fabric-addr-wrap">
+            <label for="fabric-addr-input">Fabric Server Address</label>
+            <input
+              id="fabric-addr-input"
+              type="text"
+              value="127.0.0.1:25565"
+              placeholder="127.0.0.1:25565"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+
+          <p id="join-error" role="alert"></p>
+          <button type="submit" class="btn primary" id="play-btn">Play</button>
+        </form>
+      </main>
+      <footer class="badges" id="server-badges">
+        <span class="badge">Checking server...</span>
+      </footer>
+      <div id="splash-tip" role="tooltip">rowdy crew</div>
+    </div>
+
+    <!-- Loading Screen (PR #1 crate-plank + stepped amber bar) -->
+    <div id="loading-overlay" style="display: none">
+      <div class="loading-box">
+        <canvas id="loading-logo" role="img" aria-label="RowdyCraft"></canvas>
+        <div id="loading-title" role="status">Starting RowdyCraft...</div>
+        <div class="bar" aria-hidden="true"><i></i></div>
+        <div id="loading-detail" class="muted">Preparing WebGL arena...</div>
+        <button id="cancel-btn" class="btn">Cancel</button>
+      </div>
+    </div>
+
+    <!-- Live Browser-Native WebGL Viewport -->
+    <div id="viewport">
+      <canvas id="game-canvas"></canvas>
+
+      <header id="topbar">
+        <div class="top-left">
+          <span class="pill gold" id="stat-user">Player</span>
+          <span class="pill" id="stat-map">Surf Course</span>
+          <span class="pill" id="stat-metrics">0 fps · 0 ms</span>
+        </div>
+        <div class="top-right">
+          <button id="btn-menu" class="btn small">Menu (ESC)</button>
+          <button id="btn-audio" class="btn small">Audio: On</button>
+          <button id="btn-disconnect" class="btn small danger">Leave</button>
+        </div>
+      </header>
+
+      <!-- Crosshair / Hitmarker / Scope / Damage Flash -->
+      <div id="crosshair" aria-hidden="true">
+        <span id="ch-top" class="ch-arm"></span>
+        <span id="ch-bot" class="ch-arm"></span>
+        <span id="ch-left" class="ch-arm"></span>
+        <span id="ch-right" class="ch-arm"></span>
+        <span id="ch-dot"></span>
+      </div>
+      <div id="hitmarker" aria-hidden="true"></div>
+      <div id="scope-overlay" aria-hidden="true"></div>
+      <div id="hurt-vignette" aria-hidden="true"></div>
+
+      <!-- Killfeed & Checkpoint Announcements -->
+      <div id="feed" aria-live="polite"></div>
+      <div id="actionbar"></div>
+
+      <!-- Click-to-Lock Hint -->
+      <div id="click-to-lock">Click viewport to lock mouse · TAB scoreboard · ESC menu</div>
+
+      <!-- Bottom HUD Dock (RowdyCraft timber/ink style) -->
+      <div id="hud-bottom">
+        <div id="vitals-hud" class="hud-box">
+          <div class="vital-row">
+            <span class="vital-lbl">HP</span>
+            <div class="vital-track"><div id="hp-fill" class="vital-fill"></div></div>
+            <span id="hp-val" class="vital-num">100</span>
+          </div>
+          <div class="vital-row">
+            <span class="vital-lbl">ARM</span>
+            <div class="vital-track"><div id="armor-fill" class="vital-fill"></div></div>
+            <span id="armor-val" class="vital-num">100</span>
+          </div>
+        </div>
+
+        <div id="center-dock">
+          <div id="surf-strip" class="hud-box">
+            <span id="speed-val">0 u/s</span>
+            <span id="mode-pill" class="badge warn">SURF</span>
+            <span id="surf-timer-wrap">
+              <span id="surf-cp">CP 0/5</span>
+              <span id="surf-clock">0.00 s</span>
+              <span id="surf-best" class="muted">PB --</span>
+            </span>
+          </div>
+          <div id="hotbar" aria-label="Weapon hotbar">
+            <div class="slot active" data-slot="0"><span class="slot-key">1</span><span class="slot-name">AK-47</span></div>
+            <div class="slot" data-slot="1"><span class="slot-key">2</span><span class="slot-name">AWP</span></div>
+            <div class="slot" data-slot="2"><span class="slot-key">3</span><span class="slot-name">Glock-18</span></div>
+            <div class="slot" data-slot="3"><span class="slot-key">4</span><span class="slot-name">Karambit</span></div>
+            <div class="slot" data-slot="4"><span class="slot-key">5</span><span class="slot-name">HE Nade</span></div>
+          </div>
+        </div>
+
+        <div id="ammo-hud" class="hud-box">
+          <div id="ammo-weapon">AK-47</div>
+          <div id="ammo-counts"><span id="ammo-mag">30</span> <span id="ammo-reserve">/ 90</span></div>
+          <div id="ammo-notice"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ESC Pause / Loadout / Settings Modal -->
+    <div id="pause-modal" role="dialog" aria-modal="true" aria-label="RowdyCraft Menu">
+      <div class="plank-panel">
+        <div class="modal-header">
+          <span class="modal-title">ROWDYCRAFT MENU</span>
+          <button id="btn-resume-top" class="btn small primary">Resume</button>
+        </div>
+
+        <div class="tab-bar" role="tablist">
+          <button type="button" class="mode-btn active" data-tab="game">Game</button>
+          <button type="button" class="mode-btn" data-tab="loadout">Loadout &amp; Skins</button>
+          <button type="button" class="mode-btn" data-tab="controls">Controls &amp; Video</button>
+        </div>
+
+        <!-- Game Tab -->
+        <div class="tab-pane active" data-pane="game">
+          <div class="menu-grid">
+            <button id="btn-resume" class="btn primary">Resume Game</button>
+            <button id="btn-reset-run" class="btn amber">Restart Run (G)</button>
+            <button id="btn-cp-tp" class="btn">To Checkpoint (C)</button>
+            <button id="btn-switch-map" class="btn">Switch Arena</button>
+          </div>
+          <label>CS Movement Preset</label>
+          <div class="mode-strip" id="preset-strip">
+            <button type="button" class="mode-btn active" data-preset="surf">Surf (85t)</button>
+            <button type="button" class="mode-btn" data-preset="bhop">Bhop (128t)</button>
+            <button type="button" class="mode-btn" data-preset="competitive">Comp (64t)</button>
+          </div>
+          <button id="btn-leave-modal" class="btn danger">Disconnect to Lobby</button>
+        </div>
+
+        <!-- Loadout & Skins Tab -->
+        <div class="tab-pane" data-pane="loadout">
+          <div class="setting-row">
+            <span>Viewmodel Asset Source</span>
+            <button type="button" id="btn-toggle-gltf" class="btn small">Rowdy Voxel</button>
+          </div>
+          <label>Weapon &amp; Glove Finish</label>
+          <div class="skin-grid" id="skin-grid"></div>
+        </div>
+
+        <!-- Controls & Video Tab -->
+        <div class="tab-pane" data-pane="controls">
+          <div class="setting-row">
+            <span>Mouse Sensitivity (<b id="sens-val">1.0</b>)</span>
+            <input id="opt-sens" type="range" min="0.2" max="3.0" step="0.1" value="1.0" />
+          </div>
+          <div class="setting-row">
+            <span>Field of View (<b id="fov-val">90</b>°)</span>
+            <input id="opt-fov" type="range" min="70" max="115" step="1" value="90" />
+          </div>
+          <div class="setting-row">
+            <span>Master Volume (<b id="vol-val">70</b>%)</span>
+            <input id="opt-vol" type="range" min="0" max="100" step="5" value="70" />
+          </div>
+          <div class="keybinds">
+            <div><b>W A S D</b> Move / Air-Strafe</div>
+            <div><b>SPACE</b> Jump / Auto-Bhop</div>
+            <div><b>SHIFT</b> Duck (Air-Duck)</div>
+            <div><b>ALT</b> Walk (+speed)</div>
+            <div><b>LMB</b> Fire / Slash</div>
+            <div><b>RMB</b> AWP Scope / Stab</div>
+            <div><b>1 – 5</b> Weapon Slots</div>
+            <div><b>R / F</b> Reload / Inspect</div>
+            <div><b>C / G</b> Checkpoint / Restart Surf</div>
+            <div><b>TAB / ESC</b> Scoreboard / Menu</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB Scoreboard -->
+    <div id="scoreboard" aria-live="polite">
+      <div class="sb-head">
+        <span class="sb-title" id="sb-map-title">RowdyCraft</span>
+        <span class="sb-sub" id="sb-player-count">1 player</span>
+      </div>
+      <table class="sb-table">
+        <thead>
+          <tr>
+            <th>Player</th>
+            <th>Client</th>
+            <th>Kills</th>
+            <th>Surf CP / PB</th>
+            <th>Speed</th>
+            <th>Ping</th>
+          </tr>
+        </thead>
+        <tbody id="sb-body"></tbody>
+      </table>
+    </div>
+
+    <script type="module" src="/lobby.js"></script>
+    <script type="module" src="/js/main.js"></script>
+  </body>
+</html>

@@ -46,6 +46,8 @@ const viewportEl = document.getElementById('viewport');
 const canvasEl = document.getElementById('video-canvas');
 const videoEl = document.getElementById('video-el');
 const clickHintEl = document.getElementById('click-to-lock');
+const joinErrorEl = document.getElementById('join-error');
+const splashTipEl = document.getElementById('splash-tip');
 const statUserEl = document.getElementById('stat-user');
 const statMetricsEl = document.getElementById('stat-metrics');
 const btnAudio = document.getElementById('btn-audio');
@@ -59,24 +61,26 @@ usernameInput.value = localStorage.getItem('csmc_username') || `Player_${Math.fl
 async function refreshServerInfo() {
   try {
     const info = await (await fetch('/api/info')).json();
-    const slotsText = `${info.activeSessions}/${info.maxSessions} browser slots active`;
+    const slotsText = `${info.activeSessions}/${info.maxSessions} players online`;
     const warmBadge =
       info.warmStandbyReady > 0
-        ? `<span class="badge green">⚡ ${info.warmStandbyReady} Instant-Join Slots Ready</span>`
+        ? `<span class="badge green">${info.warmStandbyReady} instant-join ready</span>`
         : '';
     const decoderBadge = useWebCodecs
-      ? `<span class="badge green">⚡ WebCodecs Zero-Buffer Decode</span>`
+      ? `<span class="badge green">Low-latency video</span>`
       : info.httpsUrl
-        ? `<a class="badge warn" href="${info.httpsUrl}" style="text-decoration:none">⚠ Switch to HTTPS for ~25ms WebCodecs →</a>`
-        : `<span class="badge warn">MSE HTTP Fallback (~250ms buffer)</span>`;
+        ? `<a class="badge warn" href="${info.httpsUrl}" style="text-decoration:none">Switch to HTTPS for lower latency</a>`
+        : `<span class="badge warn">Fallback video (~250ms delay)</span>`;
+    splashTipEl.textContent = `rowdy crew\n${slotsText}`;
     badgesEl.innerHTML = `
-      <span class="badge green">● Live Fabric ${info.mcVersion} + Sodium</span>
+      <span class="badge green">RowdyCraft / Fabric ${info.mcVersion}</span>
       <span class="badge ${info.activeSessions >= info.maxSessions ? 'warn' : 'green'}">${slotsText}</span>
       ${warmBadge}
       ${decoderBadge}
     `;
   } catch {
-    badgesEl.innerHTML = `<span class="badge warn">Connecting to Mac Studio...</span>`;
+    splashTipEl.textContent = 'rowdy crew';
+    badgesEl.innerHTML = `<span class="badge warn">Connecting to server...</span>`;
   }
 }
 refreshServerInfo();
@@ -593,16 +597,17 @@ function stopSession(errorMsg) {
   loadingEl.style.display = 'none';
   viewportEl.style.display = 'none';
   lobbyEl.style.display = 'flex';
-  if (errorMsg) alert(errorMsg);
+  joinErrorEl.textContent = errorMsg || '';
   refreshServerInfo();
 }
 
 function startSession(username) {
   ensureAudio();
+  joinErrorEl.textContent = '';
   lobbyEl.style.display = 'none';
   loadingEl.style.display = 'flex';
-  loadingTitleEl.textContent = 'Launching Native Minecraft 1.21.1...';
-  loadingDetailEl.textContent = 'Spawning isolated Fabric + CSMC client on Mac Studio';
+  loadingTitleEl.textContent = 'Starting RowdyCraft...';
+  loadingDetailEl.textContent = 'Getting your client ready';
   firstFrameShown = false;
   playing = true;
   wcConfigured = false;
@@ -638,7 +643,7 @@ function startSession(username) {
     if (msg.type === 'pong' && typeof msg.t === 'number') {
       lastRttMs = performance.now() - msg.t;
     } else if (msg.type === 'status') {
-      loadingTitleEl.textContent = msg.stage === 'streaming' ? 'Stream Ready — Joining Server...' : 'Starting Native Minecraft 1.21.1...';
+      loadingTitleEl.textContent = msg.stage === 'streaming' ? 'Joining the server...' : 'Starting RowdyCraft...';
       loadingDetailEl.textContent = msg.detail || '';
       if (msg.username) statUserEl.textContent = msg.username;
     } else if (msg.type === 'ready') {

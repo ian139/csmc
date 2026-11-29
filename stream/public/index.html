@@ -3,38 +3,37 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CSMC — Native Minecraft 1.21.1 Cloud Stream</title>
+    <title>RowdyCraft</title>
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body>
     <!-- Join / Lobby Screen -->
     <div id="lobby">
-      <div class="card">
-        <div class="logo">CSMC</div>
-        <div class="sub">Real Native Fabric 1.21.1 + CS2 Models &amp; Skins — Streamed Live From Mac Studio</div>
-        <div class="badges" id="server-badges">
-          <span class="badge">Checking server...</span>
-        </div>
+      <canvas id="scene" aria-hidden="true"></canvas>
+      <main class="menu">
+        <h1 class="title">
+          <canvas id="logo" role="img" aria-label="RowdyCraft"></canvas>
+          <button type="button" id="splash" aria-describedby="splash-tip">rowdy crew</button>
+        </h1>
         <form id="join-form" class="join-form">
-          <input id="username-input" type="text" maxlength="16" placeholder="Minecraft username..." autocomplete="off" />
-          <button type="submit" class="btn primary" id="play-btn">PLAY NATIVE MC</button>
+          <label for="username-input">Username</label>
+          <input id="username-input" type="text" maxlength="16" placeholder="Player" autocomplete="off" spellcheck="false" />
+          <p id="join-error" role="alert"></p>
+          <button type="submit" class="btn primary" id="play-btn">Play</button>
         </form>
-        <div class="info-grid">
-          <div><strong>100% Native Minecraft 1.21.1</strong><br />Real Fabric + CSMC mod, textures, AO lighting &amp; shaders</div>
-          <div><strong>True Multiplayer</strong><br />Multiple browser players + Java desktop players together</div>
-          <div><strong>Isolated 3D Audio &amp; Input</strong><br />Per-player OpenAL audio &amp; Pointer Lock controls</div>
-          <div><strong>Apple VideoToolbox 60 FPS</strong><br />Hardware H.264 stream straight from M5 Ultra</div>
-        </div>
-      </div>
+      </main>
+      <footer class="badges" id="server-badges"><span class="badge">Checking server...</span></footer>
+      <div id="splash-tip" role="tooltip">rowdy crew</div>
     </div>
 
     <!-- Booting / Connecting Overlay -->
     <div id="loading-overlay" style="display: none">
       <div class="loading-box">
-        <div class="spinner"></div>
-        <div id="loading-title">Launching Native Minecraft 1.21.1...</div>
-        <div id="loading-detail" class="muted">Starting Fabric client on Mac Studio</div>
-        <button id="cancel-btn" class="btn small" style="margin-top: 14px">Cancel</button>
+        <canvas id="loading-logo" role="img" aria-label="RowdyCraft"></canvas>
+        <div id="loading-title" role="status">Starting RowdyCraft...</div>
+        <div class="bar" aria-hidden="true"><i></i></div>
+        <div id="loading-detail" class="muted"></div>
+        <button id="cancel-btn" class="btn">Cancel</button>
       </div>
     </div>
 
@@ -56,6 +55,7 @@
       </div>
     </div>
 
+    <script type="module" src="/lobby.js"></script>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

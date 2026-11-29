@@ -98,29 +98,140 @@ let dcInput = null;
 let videoChunkParts = [];
 let videoChunkLen = 0;
 let playing = false;
-let streamWidth = 1280;
-let streamHeight = 720;
+let streamWidth = 1920;
+let streamHeight = 1080;
 let streamFps = 90;
 let mcCursorLocked = false;
 let audioMuted = false;
 
-// Video decoder state (auto-selects hardware HEVC WebCodecs -> H.264 WebCodecs -> MSE fMP4)
+// Video decoder state (auto-selects hardware HEVC 10-bit -> HEVC 8-bit -> H.264 WebCodecs -> MSE fMP4)
 const useWebCodecs = Boolean(window.isSecureContext && typeof window.VideoDecoder === 'function');
-let supportsHevcWebCodecs = false;
-if (useWebCodecs && typeof VideoDecoder.isConfigSupported === 'function') {
-  VideoDecoder.isConfigSupported({ codec: 'hvc1.1.6.L93.B0', hardwareAcceleration: 'prefer-hardware' })
-    .then((r) => {
-      supportsHevcWebCodecs = Boolean(r?.supported);
-      if (supportsHevcWebCodecs) decoderMode = 'WebCodecs HEVC';
-    })
-    .catch(() => {});
-}
+let preferredCodec = 'h264';
 let decoderMode = useWebCodecs ? 'WebCodecs H.264' : 'MSE H.264';
+const codecProbePromise = (async () => {
+  if (!useWebCodecs || typeof VideoDecoder.isConfigSupported !== 'function') return;
+  try {
+    const r10 = await VideoDecoder.isConfigSupported({ codec: 'hvc1.2.4.L123.B0', hardwareAcceleration: 'prefer-hardware' });
+    if (r10?.supported) {
+      preferredCodec = 'hevc10';
+      decoderMode = 'WebCodecs HEVC 10-bit';
+      return;
+    }
+  } catch {}
+  try {
+    const r8 = await VideoDecoder.isConfigSupported({ codec: 'hvc1.1.6.L123.B0', hardwareAcceleration: 'prefer-hardware' });
+    if (r8?.supported) {
+      preferredCodec = 'hevc';
+      decoderMode = 'WebCodecs HEVC';
+    }
+  } catch {}
+})();
 let videoDecoder = null;
 let wcConfigured = false;
-let wcConfiguredHevc = false;
+let wcConfiguredMode = -1; // 0=H.264, 1=HEVC8, 2=HEVC10
 let wcTimestamp = 0;
-let ctx2d = canvasEl.getContext('2d', { alpha: false, desynchronized: true });
+
+// WebGL2 hardware VideoFrame presenter with subtle AMD CAS (Contrast Adaptive Sharpening), falling back to 2D canvas
+let glRenderer = null;
+let ctx2d = null;
+
+function initCanvasPresenter() {
+  try {
+    const gl = canvasEl.getContext('webgl2', {
+      alpha: false,
+      antialias: false,
+      depth: false,
+      stencil: false,
+      desynchronized: true,
+      powerPreference: 'high-performance',
+    });
+    if (gl) {
+      const vsSrc = `#version 300 es
+        const vec2 pos[3] = vec2[3](vec2(-1.0,-1.0), vec2(3.0,-1.0), vec2(-1.0,3.0));
+        out vec2 vUv;
+        void main() {
+          vec2 p = pos[gl_VertexID];
+          vUv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
+          gl_Position = vec4(p, 0.0, 1.0);
+        }`;
+      const fsSrc = `#version 300 es
+        precision mediump float;
+        uniform sampler2D uTex;
+        uniform vec2 uTexel;
+        in vec2 vUv;
+        out vec4 outColor;
+        void main() {
+          // Subtle Contrast Adaptive Sharpening (CAS) for razor-sharp Minecraft edges & HUD text
+          vec3 c = texture(uTex, vUv).rgb;
+          vec3 n = texture(uTex, vUv + vec2(0.0, -uTexel.y)).rgb;
+          vec3 s = texture(uTex, vUv + vec2(0.0,  uTexel.y)).rgb;
+          vec3 e = texture(uTex, vUv + vec2( uTexel.x, 0.0)).rgb;
+          vec3 w = texture(uTex, vUv + vec2(-uTexel.x, 0.0)).rgb;
+          vec3 mn = min(c, min(min(n, s), min(e, w)));
+          vec3 mx = max(c, max(max(n, s), max(e, w)));
+          vec3 amp = clamp(min(mn, 1.0 - mx) / max(mx, vec3(0.001)), 0.0, 1.0);
+          vec3 weight = sqrt(amp) * (-0.115); // subtle sharpening, zero haloing
+          vec3 res = (c + (n + s + e + w) * weight) / (1.0 + 4.0 * weight);
+          outColor = vec4(clamp(res, 0.0, 1.0), 1.0);
+        }`;
+      const compile = (type, src) => {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
+          gl.deleteShader(sh);
+          return null;
+        }
+        return sh;
+      };
+      const vs = compile(gl.VERTEX_SHADER, vsSrc);
+      const fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+      if (vs && fs) {
+        const prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        if (gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+          const tex = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          const uTexel = gl.getUniformLocation(prog, 'uTexel');
+          gl.useProgram(prog);
+          glRenderer = { gl, tex, uTexel, w: 0, h: 0 };
+          return;
+        }
+      }
+    }
+  } catch {}
+  ctx2d = canvasEl.getContext('2d', { alpha: false, desynchronized: true });
+}
+initCanvasPresenter();
+
+function presentVideoFrame(frame) {
+  const fw = frame.displayWidth;
+  const fh = frame.displayHeight;
+  if (canvasEl.width !== fw || canvasEl.height !== fh) {
+    canvasEl.width = fw;
+    canvasEl.height = fh;
+  }
+  if (glRenderer) {
+    const { gl, tex, uTexel } = glRenderer;
+    if (glRenderer.w !== fw || glRenderer.h !== fh) {
+      glRenderer.w = fw;
+      glRenderer.h = fh;
+      gl.viewport(0, 0, fw, fh);
+      gl.uniform2f(uTexel, 1.0 / fw, 1.0 / fh);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  } else if (ctx2d) {
+    ctx2d.drawImage(frame, 0, 0);
+  }
+}
 
 // MSE fMP4 fallback state
 let mediaSource = null;
@@ -309,7 +420,7 @@ function showFirstFrame() {
   updateClickHint();
 }
 
-function initWebCodecs(codec, isHevc) {
+function initWebCodecs(codec, mode) {
   if (videoDecoder) {
     try { videoDecoder.close(); } catch {}
     videoDecoder = null;
@@ -318,15 +429,11 @@ function initWebCodecs(codec, isHevc) {
   canvasEl.height = streamHeight;
   canvasEl.style.display = 'block';
   videoEl.style.display = 'none';
-  decoderMode = isHevc ? 'WebCodecs HEVC' : 'WebCodecs H.264';
+  decoderMode = mode === 2 ? 'WebCodecs HEVC 10-bit' : (mode === 1 ? 'WebCodecs HEVC' : 'WebCodecs H.264');
 
   videoDecoder = new VideoDecoder({
     output: (frame) => {
-      if (canvasEl.width !== frame.displayWidth || canvasEl.height !== frame.displayHeight) {
-        canvasEl.width = frame.displayWidth;
-        canvasEl.height = frame.displayHeight;
-      }
-      ctx2d.drawImage(frame, 0, 0);
+      presentVideoFrame(frame);
       frame.close();
       framesThisSec++;
       showFirstFrame();
@@ -339,21 +446,23 @@ function initWebCodecs(codec, isHevc) {
   });
   videoDecoder.configure({ codec, optimizeForLatency: true, hardwareAcceleration: 'prefer-hardware' });
   wcConfigured = true;
-  wcConfiguredHevc = isHevc;
+  wcConfiguredMode = mode;
 }
 
-function feedWebCodecs(annexB, isKeyframe, isHevc) {
-  if (!wcConfigured || wcConfiguredHevc !== isHevc) {
+function feedWebCodecs(annexB, isKeyframe, codecMode) {
+  if (!wcConfigured || wcConfiguredMode !== codecMode) {
     if (!isKeyframe) return;
-    if (isHevc) {
-      initWebCodecs('hvc1.1.6.L93.B0', true);
+    if (codecMode === 2) {
+      initWebCodecs('hvc1.2.4.L123.B0', 2);
+    } else if (codecMode === 1) {
+      initWebCodecs('hvc1.1.6.L123.B0', 1);
     } else {
       const nals = splitAnnexBNals(annexB);
       const sps = nals.find((n) => (n[0] & 0x1f) === 7);
       if (!sps) return;
       const hex = (b) => b.toString(16).padStart(2, '0').toUpperCase();
-      const codec = sps.length >= 4 ? `avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}` : 'avc1.42E01F';
-      initWebCodecs(codec, false);
+      const codec = sps.length >= 4 ? `avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}` : 'avc1.4D002A';
+      initWebCodecs(codec, 0);
     }
   }
   if (!videoDecoder || videoDecoder.state !== 'configured') return;
@@ -454,12 +563,12 @@ function feedMse(annexB, isKeyframe) {
 function handleVideoPacket(bytes) {
   if (bytes.length <= 12) return;
   const isKeyframe = (bytes[1] & 1) !== 0;
-  const isHevc = (bytes[1] & 2) !== 0;
+  const codecMode = (bytes[1] & 4) !== 0 ? 2 : ((bytes[1] & 2) !== 0 ? 1 : 0);
   // bytes[2..5]=echoSeq, [6..7]=captureUs, [8..9]=encodeUs, [10..11]=inputWaitUs
   const annexB = bytes.subarray(12);
   bytesThisSec += annexB.length;
   if (useWebCodecs) {
-    feedWebCodecs(annexB, isKeyframe, isHevc);
+    feedWebCodecs(annexB, isKeyframe, codecMode);
   } else {
     feedMse(annexB, isKeyframe);
   }
@@ -807,9 +916,12 @@ function startSession(username) {
   ws = new WebSocket(`${proto}//${location.host}/ws`);
   ws.binaryType = 'arraybuffer';
 
-  ws.addEventListener('open', () => {
-    ws.send(JSON.stringify({ type: 'start', username, codec: supportsHevcWebCodecs ? 'hevc' : 'h264' }));
-    startRtc();
+  ws.addEventListener('open', async () => {
+    await codecProbePromise;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'start', username, codec: preferredCodec }));
+      startRtc();
+    }
   });
 
   ws.addEventListener('message', (ev) => {

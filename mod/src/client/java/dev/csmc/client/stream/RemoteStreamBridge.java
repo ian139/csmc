@@ -8,6 +8,9 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL21;
+import org.lwjgl.opengl.GL30;
+import org.lwjgl.opengl.GL31;
+import org.lwjgl.opengl.GL32;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -70,14 +73,16 @@ public final class RemoteStreamBridge {
     private static final byte PKT_SET_ACTIVE    = 0x1B;
     private static final byte PKT_INPUT_PROBE   = 0x1C;
     private static final byte PKT_SET_CODEC     = 0x1D;
+    private static final byte PKT_SET_BITRATE   = 0x1E;
 
     private static final int STREAM_PORT = Integer.getInteger("csmc.streamPort", 0);
     private static final String ENCODER_BIN = System.getProperty("csmc.encoderBin", "");
+    private static final String IOSURFACE_LIB = System.getProperty("csmc.ioSurfaceLib", "");
     private static final String VIDEO_SOCK_PATH = System.getProperty("csmc.videoSock", "");
     private static final String AUDIO_ENCODER_BIN = System.getProperty("csmc.audioEncoderBin", "");
     private static final int AUDIO_BITRATE = Math.max(24_000, Integer.getInteger("csmc.audioBitrate", 64_000));
     private static final int TARGET_FPS = Math.max(15, Math.min(120, Integer.getInteger("csmc.streamFps", 90)));
-    private static final int TARGET_BITRATE = Math.max(1_000_000, Integer.getInteger("csmc.streamBitrate", 1_800_000));
+    private static final int TARGET_BITRATE = Math.max(1_000_000, Integer.getInteger("csmc.streamBitrate", 5_000_000));
     private static final long TARGET_FRAME_INTERVAL_NS = 1_000_000_000L / TARGET_FPS;
     private static long nextFrameDeadlineNs = 0L;
     private static boolean swapIntervalCleared = false;
@@ -90,23 +95,23 @@ public final class RemoteStreamBridge {
     private static final Object WRITE_LOCK = new Object();
     private static volatile DataOutputStream clientOut;
     private static volatile boolean sessionActive = false;
-    private static volatile boolean useHevcCodec = false;
+    private static volatile int codecMode = 0; // 0 = H.264, 1 = HEVC 8-bit, 2 = HEVC 10-bit (Main10)
+    private static volatile int dynamicBitrateBps = TARGET_BITRATE;
     private static volatile boolean cursorLockedState = false;
     private static final AtomicBoolean FORCE_KEYFRAME = new AtomicBoolean(true);
 
-    // Triple-buffered PBOs + 2-slot mmap shared memory (zero heap alloc per frame!)
-    private static int[] pbos = null;
-    private static int pboWrite = 0;
-    private static int pboFrames = 0;
-    private static int pboWidth = 0;
-    private static int pboHeight = 0;
-    private static long lastCaptureNs = 0L;
+    // Zero-copy macOS IOSurface double-buffered FBOs (primary) + POSIX mmap fallback
+    private static boolean useIoSurface = false;
+    private static final long[] ioSurfacePtrs = new long[2];
+    private static final int[] ioSurfaceIds = new int[2];
+    private static final int[] ioTextures = new int[2];
+    private static final int[] ioFbos = new int[2];
+    private static int shmWriteSlot = 0;
 
     private static File shmFile = null;
     private static RandomAccessFile shmRaf = null;
     private static MappedByteBuffer shmMap = null;
     private static ByteBuffer[] shmSlots = null;
-    private static int shmWriteSlot = 0;
 
     // Encoder subprocess state + per-frame latency telemetry
     private static final Object FRAME_SIGNAL = new Object();
@@ -425,8 +430,15 @@ public final class RemoteStreamBridge {
                 });
             }
             case PKT_SET_CODEC -> {
-                useHevcCodec = payload.length > 0 && payload[0] == 1;
+                int m = payload.length > 0 ? (payload[0] & 0xFF) : 0;
+                codecMode = (m >= 0 && m <= 2) ? m : 0;
                 FORCE_KEYFRAME.set(true);
+            }
+            case PKT_SET_BITRATE -> {
+                if (payload.length >= 4) {
+                    int br = buf.getInt();
+                    dynamicBitrateBps = Math.max(1_000_000, Math.min(20_000_000, br));
+                }
             }
             default -> {}
         }
@@ -540,7 +552,7 @@ public final class RemoteStreamBridge {
         }
 
         // Skip GPU readback & VideoToolbox encoding completely while sitting warm in standby!
-        if (clientOut == null || !sessionActive || shmSlots == null) {
+        if (clientOut == null || !sessionActive || (!useIoSurface && shmSlots == null)) {
             nextFrameDeadlineNs = 0L;
             return;
         }
@@ -550,15 +562,33 @@ public final class RemoteStreamBridge {
             org.lwjgl.glfw.GLFW.glfwSwapInterval(0);
         }
 
-        // Zero-frame-lag capture on Apple Silicon unified memory:
-        // Direct glReadPixels straight into the POSIX mmap shared memory slot
         int slot = shmWriteSlot;
         shmWriteSlot = 1 - slot;
-        ByteBuffer dst = shmSlots[slot];
-        dst.clear();
         long t0 = System.nanoTime();
-        GL11.glReadBuffer(GL11.GL_BACK);
-        GL11.glReadPixels(0, 0, width, height, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, dst);
+        if (useIoSurface) {
+            // Zero-copy GPU-to-GPU blit + hardware vertical flip directly into shared IOSurface!
+            int prevReadFbo = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+            int prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, 0);
+            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, ioFbos[slot]);
+            GL11.glReadBuffer(GL11.GL_BACK);
+            GL30.glBlitFramebuffer(0, 0, width, height, 0, height, width, 0, GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+            GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevReadFbo);
+            GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
+            long fence = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+            if (fence != 0L) {
+                GL32.glClientWaitSync(fence, GL32.GL_SYNC_FLUSH_COMMANDS_BIT, 5_000_000L);
+                GL32.glDeleteSync(fence);
+            } else {
+                GL11.glFlush();
+            }
+        } else {
+            // POSIX mmap fallback
+            ByteBuffer dst = shmSlots[slot];
+            dst.clear();
+            GL11.glReadBuffer(GL11.GL_BACK);
+            GL11.glReadPixels(0, 0, width, height, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, dst);
+        }
         long t1 = System.nanoTime();
 
         int captureUs = (int) Math.min(65535L, Math.max(0L, (t1 - t0) / 1000L));
@@ -595,6 +625,25 @@ public final class RemoteStreamBridge {
         }
     }
 
+    private static void releaseIoSurfaces() {
+        useIoSurface = false;
+        for (int i = 0; i < 2; i++) {
+            if (ioFbos[i] != 0) {
+                try { GL30.glDeleteFramebuffers(ioFbos[i]); } catch (Throwable ignored) {}
+                ioFbos[i] = 0;
+            }
+            if (ioTextures[i] != 0) {
+                try { GL11.glDeleteTextures(ioTextures[i]); } catch (Throwable ignored) {}
+                ioTextures[i] = 0;
+            }
+            if (ioSurfacePtrs[i] != 0L) {
+                try { IOSurfaceNative.destroy(ioSurfacePtrs[i]); } catch (Throwable ignored) {}
+                ioSurfacePtrs[i] = 0L;
+                ioSurfaceIds[i] = 0;
+            }
+        }
+    }
+
     private static synchronized void initSharedMemoryAndEncoder(int width, int height) {
         if (ENCODER_BIN.isEmpty()) {
             LOGGER.warn("csmc.encoderBin not set; video capture disabled");
@@ -602,6 +651,7 @@ public final class RemoteStreamBridge {
         }
         Process old = encoderProcess;
         if (old != null) old.destroyForcibly();
+        releaseIoSurfaces();
         if (shmRaf != null) {
             try { shmRaf.close(); } catch (IOException ignored) {}
         }
@@ -609,19 +659,57 @@ public final class RemoteStreamBridge {
             //noinspection ResultOfMethodCallIgnored
             shmFile.delete();
         }
+        shmSlots = null;
 
         try {
-            int frameBytes = width * height * 4;
-            shmFile = new File(System.getProperty("java.io.tmpdir", "/tmp"),
-                    "csmc-shm-" + STREAM_PORT + "-" + width + "x" + height + ".raw");
-            shmRaf = new RandomAccessFile(shmFile, "rw");
-            shmRaf.setLength(2L * frameBytes);
-            shmMap = shmRaf.getChannel().map(FileChannel.MapMode.READ_WRITE, 0, 2L * frameBytes);
-            shmMap.position(0).limit(frameBytes);
-            ByteBuffer slot0 = shmMap.slice();
-            shmMap.position(frameBytes).limit(2 * frameBytes);
-            ByteBuffer slot1 = shmMap.slice();
-            shmSlots = new ByteBuffer[]{slot0, slot1};
+            String inputSourceArg = null;
+
+            // Primary path: zero-copy GPU IOSurface double-buffered FBOs (zero glReadPixels, zero CPU copies!)
+            if (IOSurfaceNative.ensureLoaded(IOSURFACE_LIB)) {
+                int prevDrawFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+                boolean ok = true;
+                for (int i = 0; i < 2; i++) {
+                    int tex = GL11.glGenTextures();
+                    long surf = IOSurfaceNative.createAndBind(width, height, tex);
+                    int sid = surf != 0L ? IOSurfaceNative.getSurfaceId(surf) : 0;
+                    int fbo = GL30.glGenFramebuffers();
+                    GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, fbo);
+                    GL30.glFramebufferTexture2D(GL30.GL_DRAW_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL31.GL_TEXTURE_RECTANGLE, tex, 0);
+                    int status = GL30.glCheckFramebufferStatus(GL30.GL_DRAW_FRAMEBUFFER);
+                    ioTextures[i] = tex;
+                    ioSurfacePtrs[i] = surf;
+                    ioSurfaceIds[i] = sid;
+                    ioFbos[i] = fbo;
+                    if (surf == 0L || sid == 0 || status != GL30.GL_FRAMEBUFFER_COMPLETE) {
+                        LOGGER.warn("IOSurface FBO slot {} incomplete (surf={}, sid={}, status=0x{})", i, surf, sid, Integer.toHexString(status));
+                        ok = false;
+                        break;
+                    }
+                }
+                GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDrawFbo);
+                if (ok) {
+                    useIoSurface = true;
+                    inputSourceArg = "iosurface:" + ioSurfaceIds[0] + "," + ioSurfaceIds[1];
+                } else {
+                    releaseIoSurfaces();
+                }
+            }
+
+            // Fallback path: POSIX mmap shared memory
+            if (inputSourceArg == null) {
+                int frameBytes = width * height * 4;
+                shmFile = new File(System.getProperty("java.io.tmpdir", "/tmp"),
+                        "csmc-shm-" + STREAM_PORT + "-" + width + "x" + height + ".raw");
+                shmRaf = new RandomAccessFile(shmFile, "rw");
+                shmRaf.setLength(2L * frameBytes);
+                shmMap = shmRaf.getChannel().map(FileChannel.MapMode.READ_WRITE, 0, 2L * frameBytes);
+                shmMap.position(0).limit(frameBytes);
+                ByteBuffer slot0 = shmMap.slice();
+                shmMap.position(frameBytes).limit(2 * frameBytes);
+                ByteBuffer slot1 = shmMap.slice();
+                shmSlots = new ByteBuffer[]{slot0, slot1};
+                inputSourceArg = shmFile.getAbsolutePath();
+            }
             shmWriteSlot = 0;
 
             ProcessBuilder pb = VIDEO_SOCK_PATH.isEmpty()
@@ -631,7 +719,7 @@ public final class RemoteStreamBridge {
                             String.valueOf(height),
                             String.valueOf(TARGET_FPS),
                             String.valueOf(TARGET_BITRATE),
-                            shmFile.getAbsolutePath()
+                            inputSourceArg
                     )
                     : new ProcessBuilder(
                             ENCODER_BIN,
@@ -639,19 +727,20 @@ public final class RemoteStreamBridge {
                             String.valueOf(height),
                             String.valueOf(TARGET_FPS),
                             String.valueOf(TARGET_BITRATE),
-                            shmFile.getAbsolutePath(),
+                            inputSourceArg,
                             VIDEO_SOCK_PATH
                     );
             pb.redirectError(ProcessBuilder.Redirect.INHERIT);
             Process proc = pb.start();
             encoderProcess = proc;
-            LOGGER.info("Started zero-copy VideoToolbox encoder {}x{}@{}fps ({} bps, shm={}, directSock={})",
-                    width, height, TARGET_FPS, TARGET_BITRATE, shmFile.getName(), !VIDEO_SOCK_PATH.isEmpty());
+            LOGGER.info("Started zero-copy VideoToolbox encoder {}x{}@{}fps ({} bps, src={}, directSock={})",
+                    width, height, TARGET_FPS, TARGET_BITRATE, inputSourceArg, !VIDEO_SOCK_PATH.isEmpty());
 
-            // Tiny 16-byte trigger writer thread: [4B slot][4B flags (bit0=key, bit1=hevc)][4B echoSeq][2B capUs][2B waitUs]
+            // 20-byte trigger writer thread:
+            // [4B slot][4B flags (bit0=key, bit1=hevc, bit2=hevc10)][4B echoSeq][2B capUs][2B waitUs][4B bitrateBps]
             encoderFeedThread = new Thread(() -> {
                 try (OutputStream os = new BufferedOutputStream(proc.getOutputStream(), 4096)) {
-                    byte[] trigger = new byte[16];
+                    byte[] trigger = new byte[20];
                     ByteBuffer tb = ByteBuffer.wrap(trigger).order(ByteOrder.BIG_ENDIAN);
                     while (encoderProcess == proc && proc.isAlive()) {
                         int slot = pendingSlot;
@@ -665,13 +754,17 @@ public final class RemoteStreamBridge {
                         int capUs = pendingCaptureUs;
                         int waitUs = pendingInputWaitUs;
                         pendingSlot = -1;
-                        int flags = (FORCE_KEYFRAME.getAndSet(false) ? 1 : 0) | (useHevcCodec ? 2 : 0);
+                        int cm = codecMode;
+                        int flags = (FORCE_KEYFRAME.getAndSet(false) ? 1 : 0)
+                                | (cm >= 1 ? 2 : 0)
+                                | (cm == 2 ? 4 : 0);
                         tb.clear();
                         tb.putInt(slot);
                         tb.putInt(flags);
                         tb.putInt(seq);
                         tb.putShort((short) (capUs & 0xFFFF));
                         tb.putShort((short) (waitUs & 0xFFFF));
+                        tb.putInt(dynamicBitrateBps);
                         os.write(trigger);
                         os.flush();
                     }

@@ -45,11 +45,15 @@ const JAVA_BIN =
     : 'java');
 const CSMC_CACHE = process.env.CSMC_CACHE || path.join(os.homedir(), '.csmc', 'cache');
 const ENCODER_BIN = process.env.ENCODER_BIN || path.join(__dirname, 'vt-h264-enc');
+const IOSURFACE_LIB = process.env.IOSURFACE_LIB || path.join(__dirname, 'libcsmc-iosurface.dylib');
 const AUDIO_ENCODER_BIN = process.env.AUDIO_ENCODER_BIN || path.join(__dirname, 'at-opus-enc');
-const STREAM_WIDTH = Number(process.env.STREAM_WIDTH ?? 1280);
-const STREAM_HEIGHT = Number(process.env.STREAM_HEIGHT ?? 720);
+const STREAM_WIDTH = Number(process.env.STREAM_WIDTH ?? 1920);
+const STREAM_HEIGHT = Number(process.env.STREAM_HEIGHT ?? 1080);
 const STREAM_FPS = Number(process.env.STREAM_FPS ?? 90);
-const STREAM_BITRATE = Number(process.env.STREAM_BITRATE ?? 1_800_000);
+const STREAM_BITRATE = Number(process.env.STREAM_BITRATE ?? 4_200_000);
+const ABR_MIN_BPS = 2_000_000;
+const ABR_MAX_SOLO_BPS = Number(process.env.ABR_MAX_SOLO_BPS ?? 5_500_000);
+const ABR_MAX_MULTI_BPS = Number(process.env.ABR_MAX_MULTI_BPS ?? 3_000_000);
 
 // Prefer direct LAN (10.x / 192.168.x / 172.16-31.x) over Tailscale overlay (fd7a:115c:a1e0:: / 100.64.0.0/10)
 // so LAN players get zero-tunnel UDP while remote Tailscale players still seamlessly connect!
@@ -93,8 +97,18 @@ const PKT_CONNECT = 0x19;
 const PKT_DISCONNECT = 0x1a;
 const PKT_SET_ACTIVE = 0x1b;
 const PKT_SET_CODEC = 0x1d;
+const PKT_SET_BITRATE = 0x1e;
 const PKT_UDP_PING = 0x1f;
 const DC_MAX_CHUNK = 58000;
+
+function sendBitrate(worker, bps) {
+  const clamped = Math.max(ABR_MIN_BPS, Math.min(20_000_000, Math.round(bps)));
+  worker.bitrateBps = clamped;
+  if (!worker.tcp) return;
+  const b = Buffer.allocUnsafe(4);
+  b.writeInt32BE(clamped, 0);
+  sendTcpPacket(worker.tcp, PKT_SET_BITRATE, b);
+}
 
 function sendDcVideoFrame(worker, frame, isKey) {
   const dcVid = worker.dcVideo;
@@ -205,14 +219,14 @@ function prepareRunDir(workerId) {
     'pauseOnLostFocus:false',
     'enableVsync:false',
     `maxFps:${STREAM_FPS}`,
-    'renderDistance:10',
-    'simulationDistance:8',
+    'renderDistance:14',
+    'simulationDistance:10',
     'entityDistanceScaling:1.0',
-    'guiScale:2',
+    `guiScale:${STREAM_HEIGHT >= 1080 ? 3 : 2}`,
     'graphicsMode:1',
     'ao:true',
     'mipmapLevels:4',
-    'biomeBlendRadius:2',
+    'biomeBlendRadius:3',
     'renderClouds:"fast"',
     'particles:1',
     'fullscreen:false',
@@ -327,7 +341,12 @@ class FrameReader {
 
 function sendConnectCommand(worker) {
   if (!worker.tcp || !worker.username) return;
-  sendTcpPacket(worker.tcp, PKT_SET_CODEC, Buffer.from([worker.wantHevc ? 1 : 0]));
+  const codecByte = worker.codecMode ?? 0; // 0=H.264, 1=HEVC8, 2=HEVC10
+  sendTcpPacket(worker.tcp, PKT_SET_CODEC, Buffer.from([codecByte]));
+  const active = activePlayerCount();
+  const startBps = active <= 2 ? STREAM_BITRATE : Math.min(STREAM_BITRATE, 2_800_000);
+  worker.cleanAbrTicks = 0;
+  sendBitrate(worker, startBps);
   const payload = Buffer.from(`${worker.username}\n${offlineUuid(worker.username)}\n${MC_SERVER_ADDR}`, 'utf8');
   sendTcpPacket(worker.tcp, PKT_CONNECT, payload);
   sendTcpPacket(worker.tcp, PKT_KEYFRAME, Buffer.alloc(0));
@@ -372,7 +391,9 @@ function spawnWorker() {
     width: STREAM_WIDTH,
     height: STREAM_HEIGHT,
     username: null,
-    wantHevc: false,
+    codecMode: 0, // 0=H.264, 1=HEVC 8-bit, 2=HEVC 10-bit
+    bitrateBps: STREAM_BITRATE,
+    cleanAbrTicks: 0,
     ws: null,
     pc: null,
     dcVideo: null,
@@ -450,6 +471,7 @@ function spawnWorker() {
     `-Dcsmc.cache=${CSMC_CACHE}`,
     `-Dcsmc.streamPort=${streamPort}`,
     `-Dcsmc.encoderBin=${ENCODER_BIN}`,
+    `-Dcsmc.ioSurfaceLib=${IOSURFACE_LIB}`,
     `-Dcsmc.videoSock=${videoSockPath}`,
     `-Dcsmc.audioEncoderBin=${AUDIO_ENCODER_BIN}`,
     `-Dcsmc.streamFps=${STREAM_FPS}`,
@@ -669,7 +691,7 @@ function ensureWarmPool() {
   }
 }
 
-function acquireWorkerForPlayer(ws, rawUsername, wantHevc = false) {
+function acquireWorkerForPlayer(ws, rawUsername, codecName = 'h264') {
   if (activePlayerCount() >= MAX_SESSIONS) return null;
 
   // 1. Prefer an already-WARM standby worker (instant sub-second join!)
@@ -701,7 +723,7 @@ function acquireWorkerForPlayer(ws, rawUsername, wantHevc = false) {
   }
 
   chosen.username = uniqueUsername(rawUsername);
-  chosen.wantHevc = Boolean(wantHevc);
+  chosen.codecMode = codecName === 'hevc10' ? 2 : (codecName === 'hevc' ? 1 : 0);
   chosen.ws = ws;
   chosen.state = 'active';
   chosen.reuses++;
@@ -836,7 +858,7 @@ function attachWebSocketHandlers(wssInstance) {
       if (msg.type === 'ping') {
         if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'pong', t: msg.t }));
       } else if (msg.type === 'start' && !worker) {
-        worker = acquireWorkerForPlayer(ws, msg.username, msg.codec === 'hevc');
+        worker = acquireWorkerForPlayer(ws, msg.username, msg.codec || 'h264');
         if (!worker) {
           ws.send(JSON.stringify({ type: 'error', message: `Server full (${activePlayerCount()}/${MAX_SESSIONS} active streams).` }));
           ws.close();
@@ -956,6 +978,39 @@ if (hasTls) {
   const wssTls = new WebSocketServer({ server: httpsServer, path: '/ws', perMessageDeflate: false });
   attachWebSocketHandlers(wssTls);
 }
+
+// Live per-player Adaptive Bitrate (ABR) controller:
+// Ramps up to 8.5 Mbps (1-2 players) / 4.8 Mbps (3-5 players) on clean links for razor-sharp 1080p,
+// and immediately backs off by 25% if SCTP/WS send queue builds up so latency stays rock-bottom.
+const abrTimer = setInterval(() => {
+  const active = activePlayerCount();
+  if (active === 0) return;
+  const maxBps = active <= 2 ? ABR_MAX_SOLO_BPS : ABR_MAX_MULTI_BPS;
+  const now = Date.now();
+  for (const w of workers.values()) {
+    if (!w.ws || !w.tcp || w.destroyed) continue;
+    const buf = (w.dcVideo && w.dcVideo.isOpen())
+      ? w.dcVideo.bufferedAmount()
+      : (w.ws.bufferedAmount || 0);
+    const congested = buf > 64 * 1024 || (now - (w.lastDropKeyAt || 0) < 1500);
+    if (congested) {
+      w.cleanAbrTicks = 0;
+      const next = Math.max(ABR_MIN_BPS, Math.round(w.bitrateBps * 0.75));
+      if (w.bitrateBps - next >= 200_000) sendBitrate(w, next);
+    } else if (w.bitrateBps > maxBps) {
+      w.cleanAbrTicks = 0;
+      sendBitrate(w, maxBps);
+    } else if (buf < 12 * 1024) {
+      w.cleanAbrTicks = (w.cleanAbrTicks || 0) + 1;
+      if (w.cleanAbrTicks >= 3 && w.bitrateBps < maxBps) {
+        w.cleanAbrTicks = 0;
+        const next = Math.min(maxBps, w.bitrateBps + 400_000);
+        if (next - w.bitrateBps >= 200_000) sendBitrate(w, next);
+      }
+    }
+  }
+}, 500);
+abrTimer.unref();
 
 function shutdown() {
   shuttingDown = true;

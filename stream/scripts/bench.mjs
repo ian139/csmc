@@ -26,7 +26,7 @@ const RAW_TARGET = process.argv[2] || 'wss://ians-mac-studio.tail0047af.ts.net:3
 const WS_URL = RAW_TARGET.startsWith('ws://') || RAW_TARGET.startsWith('wss://') ? RAW_TARGET : `ws://${RAW_TARGET}/ws`;
 const PLAYERS = Math.max(1, Number(process.argv[3] || 1));
 const DURATION_S = Math.max(5, Number(process.argv[4] || 12));
-const CODEC = process.argv[5] || 'hevc';
+const CODEC = process.argv[5] || 'hevc10';
 const TRANSPORT = (process.argv[6] || 'webrtc').toLowerCase();
 
 function percentile(sorted, p) {

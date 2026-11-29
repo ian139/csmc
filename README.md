@@ -82,8 +82,8 @@ are in [`tools/licenses/am_grass2-GPL-2.0.txt`](tools/licenses/am_grass2-GPL-2.0
 ## Building from source
 
 ```sh
-git clone https://github.com/ian139/csmc.git
-cd csmc/mod && ./gradlew build          # needs Java 21
+git clone https://github.com/ian139/csmc-clean.git
+cd csmc-clean/mod && ./gradlew build     # needs Java 21
 ```
 
 Tests:
@@ -135,7 +135,9 @@ tools/           Python tooling (flat; tools import each other by sibling name)
 
 ## License
 
-License: not yet chosen; see the maintainer.
+Original contributions are licensed under [MIT](LICENSE), excluding third-party material described in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Valve-derived movement licensing remains unresolved; this repository is private pending review, not cleared for public redistribution.
+
+NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
 
 ## Acknowledgements
 

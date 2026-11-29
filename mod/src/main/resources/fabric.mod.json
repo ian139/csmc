@@ -17,6 +17,7 @@
     { "config": "csmc.thirdperson.client.mixins.json", "environment": "client" },
     "csmc.movement.mixins.json",
     { "config": "csmc.movement.client.mixins.json", "environment": "client" },
+    { "config": "csmc.stream.client.mixins.json", "environment": "client" },
     "csmc.surf.mixins.json"
   ],
   "depends": {

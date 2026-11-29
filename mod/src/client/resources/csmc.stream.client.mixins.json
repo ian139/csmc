@@ -1,0 +1,17 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.csmc.client.stream.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "StreamWindowMixin",
+    "StreamMinecraftMixin",
+    "StreamMouseMixin",
+    "StreamKeyboardMixin",
+    "StreamInputConstantsMixin",
+    "StreamAudioLibraryMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

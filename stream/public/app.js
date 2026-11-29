@@ -1,0 +1,686 @@
+import { Fmp4Muxer, splitAnnexBNals } from './fmp4.js';
+
+// Binary wire protocol matching server.mjs & RemoteStreamBridge.java
+const PKT_VIDEO_H264 = 0x01;
+const PKT_AUDIO_PCM = 0x02;
+
+const PKT_MOUSE_DELTA = 0x10;
+const PKT_MOUSE_ABS = 0x11;
+const PKT_MOUSE_BTN = 0x12;
+const PKT_MOUSE_SCROLL = 0x13;
+const PKT_KEY = 0x14;
+const PKT_CHAR = 0x15;
+
+// Complete KeyboardEvent.code -> GLFW keycode table
+const CODE_TO_GLFW = {
+  Space: 32, Apostrophe: 39, Comma: 44, Minus: 45, Period: 46, Slash: 47,
+  Digit0: 48, Digit1: 49, Digit2: 50, Digit3: 51, Digit4: 52,
+  Digit5: 53, Digit6: 54, Digit7: 55, Digit8: 56, Digit9: 57,
+  Semicolon: 59, Equal: 61,
+  KeyA: 65, KeyB: 66, KeyC: 67, KeyD: 68, KeyE: 69, KeyF: 70, KeyG: 71,
+  KeyH: 72, KeyI: 73, KeyJ: 74, KeyK: 75, KeyL: 76, KeyM: 77, KeyN: 78,
+  KeyO: 79, KeyP: 80, KeyQ: 81, KeyR: 82, KeyS: 83, KeyT: 84, KeyU: 85,
+  KeyV: 86, KeyW: 87, KeyX: 88, KeyY: 89, KeyZ: 90,
+  BracketLeft: 91, Backslash: 92, BracketRight: 93, Backquote: 96,
+  Escape: 256, Enter: 257, Tab: 258, Backspace: 259, Insert: 260, Delete: 261,
+  ArrowRight: 262, ArrowLeft: 263, ArrowDown: 264, ArrowUp: 265,
+  PageUp: 266, PageDown: 267, Home: 268, End: 269,
+  CapsLock: 280, ScrollLock: 281, NumLock: 282, PrintScreen: 283, Pause: 284,
+  F1: 290, F2: 291, F3: 292, F4: 293, F5: 294, F6: 295,
+  F7: 296, F8: 297, F9: 298, F10: 299, F11: 300, F12: 301,
+  Numpad0: 320, Numpad1: 321, Numpad2: 322, Numpad3: 323, Numpad4: 324,
+  Numpad5: 325, Numpad6: 326, Numpad7: 327, Numpad8: 328, Numpad9: 329,
+  NumpadDecimal: 330, NumpadDivide: 331, NumpadMultiply: 332,
+  NumpadSubtract: 333, NumpadAdd: 334, NumpadEnter: 335,
+  ShiftLeft: 340, ControlLeft: 341, AltLeft: 342, MetaLeft: 343,
+  ShiftRight: 344, ControlRight: 345, AltRight: 346, MetaRight: 347,
+};
+
+const lobbyEl = document.getElementById('lobby');
+const badgesEl = document.getElementById('server-badges');
+const usernameInput = document.getElementById('username-input');
+const loadingEl = document.getElementById('loading-overlay');
+const loadingTitleEl = document.getElementById('loading-title');
+const loadingDetailEl = document.getElementById('loading-detail');
+const viewportEl = document.getElementById('viewport');
+const canvasEl = document.getElementById('video-canvas');
+const videoEl = document.getElementById('video-el');
+const clickHintEl = document.getElementById('click-to-lock');
+const statUserEl = document.getElementById('stat-user');
+const statMetricsEl = document.getElementById('stat-metrics');
+const btnAudio = document.getElementById('btn-audio');
+const btnFullscreen = document.getElementById('btn-fullscreen');
+const btnLeave = document.getElementById('btn-leave');
+
+usernameInput.value = localStorage.getItem('csmc_username') || `Player_${Math.floor(100 + Math.random() * 900)}`;
+
+// ---- Server Info Polling --------------------------------------------------------------------
+
+async function refreshServerInfo() {
+  try {
+    const info = await (await fetch('/api/info')).json();
+    const slotsText = `${info.activeSessions}/${info.maxSessions} browser slots active`;
+    const warmBadge =
+      info.warmStandbyReady > 0
+        ? `<span class="badge green">⚡ ${info.warmStandbyReady} Instant-Join Slots Ready</span>`
+        : '';
+    const decoderBadge = useWebCodecs
+      ? `<span class="badge green">⚡ WebCodecs Zero-Buffer Decode</span>`
+      : info.httpsUrl
+        ? `<a class="badge warn" href="${info.httpsUrl}" style="text-decoration:none">⚠ Switch to HTTPS for ~25ms WebCodecs →</a>`
+        : `<span class="badge warn">MSE HTTP Fallback (~250ms buffer)</span>`;
+    badgesEl.innerHTML = `
+      <span class="badge green">● Live Fabric ${info.mcVersion} + Sodium</span>
+      <span class="badge ${info.activeSessions >= info.maxSessions ? 'warn' : 'green'}">${slotsText}</span>
+      ${warmBadge}
+      ${decoderBadge}
+    `;
+  } catch {
+    badgesEl.innerHTML = `<span class="badge warn">Connecting to Mac Studio...</span>`;
+  }
+}
+refreshServerInfo();
+setInterval(refreshServerInfo, 5000);
+
+// ---- Stream Session State -------------------------------------------------------------------
+
+let ws = null;
+let playing = false;
+let streamWidth = 1280;
+let streamHeight = 720;
+let mcCursorLocked = false;
+let audioMuted = false;
+
+// Video decoder state (auto-selects WebCodecs on HTTPS/localhost, MSE fMP4 on plain HTTP)
+const useWebCodecs = Boolean(window.isSecureContext && typeof window.VideoDecoder === 'function');
+let decoderMode = useWebCodecs ? 'WebCodecs' : 'MSE H.264';
+let videoDecoder = null;
+let wcConfigured = false;
+let wcTimestamp = 0;
+let ctx2d = canvasEl.getContext('2d', { alpha: false, desynchronized: true });
+
+// MSE fMP4 fallback state
+let mediaSource = null;
+let sourceBuffer = null;
+let mseQueue = [];
+let fmp4Muxer = null;
+let mseStarted = false;
+let mseCodec = '';
+
+// Low-latency Web Audio PCM player (AudioWorklet on secure contexts, tight scheduled fallback on HTTP)
+let audioCtx = null;
+let audioWorkletNode = null;
+let audioWorkletLoading = false;
+let audioNextTime = 0;
+
+// Lossless mouse delta coalescer (flushes once per animation frame so 1000Hz mice never flood WS)
+let pendingDx = 0;
+let pendingDy = 0;
+let mouseFlushScheduled = false;
+function flushMouseDeltas() {
+  mouseFlushScheduled = false;
+  if (pendingDx !== 0 || pendingDy !== 0) {
+    const dx = pendingDx;
+    const dy = pendingDy;
+    pendingDx = 0;
+    pendingDy = 0;
+    sendMouseDelta(dx, dy);
+  }
+}
+
+// FPS, bitrate & live RTT stats
+let framesThisSec = 0;
+let bytesThisSec = 0;
+let lastRttMs = null;
+let firstFrameShown = false;
+
+setInterval(() => {
+  if (!playing) return;
+  const mbps = ((bytesThisSec * 8) / 1_000_000).toFixed(1);
+  const rttTxt = lastRttMs !== null ? ` • ${Math.round(lastRttMs)}ms RTT` : '';
+  statMetricsEl.textContent = `${framesThisSec} fps • ${mbps} Mbps${rttTxt} • ${decoderMode}`;
+  framesThisSec = 0;
+  bytesThisSec = 0;
+  sendJson({ type: 'ping', t: performance.now() });
+}, 1000);
+
+// ---- Audio Playback (48kHz Stereo OpenAL Loopback PCM) --------------------------------------
+
+function ensureAudio() {
+  if (!audioCtx && (window.AudioContext || window.webkitAudioContext)) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new AC({ sampleRate: 48000, latencyHint: 'interactive' });
+  }
+  if (audioCtx && audioCtx.state === 'suspended') {
+    audioCtx.resume().catch(() => {});
+  }
+  if (audioCtx && !audioWorkletNode && !audioWorkletLoading && audioCtx.audioWorklet) {
+    audioWorkletLoading = true;
+    audioCtx.audioWorklet
+      .addModule('/audio-worklet.js')
+      .then(() => {
+        if (!audioCtx) return;
+        audioWorkletNode = new AudioWorkletNode(audioCtx, 'pcm-ring-processor', {
+          outputChannelCount: [2],
+        });
+        audioWorkletNode.connect(audioCtx.destination);
+      })
+      .catch(() => {
+        audioWorkletNode = null;
+      });
+  }
+}
+
+function handleAudioPacket(view) {
+  if (audioMuted || view.byteLength <= 7) return;
+  ensureAudio();
+  if (!audioCtx || audioCtx.state !== 'running') return;
+
+  const sampleRate = view.getInt32(1, false);
+  const channels = view.getInt16(5, false);
+  const pcmBytes = view.byteLength - 7;
+  const frameCount = Math.floor(pcmBytes / (2 * channels));
+  if (frameCount <= 0) return;
+
+  if (audioWorkletNode) {
+    const l = new Float32Array(frameCount);
+    const r = new Float32Array(frameCount);
+    let off = 7;
+    for (let i = 0; i < frameCount; i++) {
+      l[i] = view.getInt16(off, true) / 32768;
+      off += 2;
+      r[i] = channels > 1 ? view.getInt16(off, true) / 32768 : l[i];
+      if (channels > 1) off += 2;
+    }
+    audioWorkletNode.port.postMessage({ l, r }, [l.buffer, r.buffer]);
+    return;
+  }
+
+  const buf = audioCtx.createBuffer(channels, frameCount, sampleRate);
+  const ch0 = buf.getChannelData(0);
+  const ch1 = channels > 1 ? buf.getChannelData(1) : null;
+  let off = 7;
+  for (let i = 0; i < frameCount; i++) {
+    ch0[i] = view.getInt16(off, true) / 32768;
+    off += 2;
+    if (ch1) {
+      ch1[i] = view.getInt16(off, true) / 32768;
+      off += 2;
+    }
+  }
+
+  const now = audioCtx.currentTime;
+  if (audioNextTime < now || audioNextTime - now > 0.11) {
+    audioNextTime = now + 0.025;
+  }
+  const src = audioCtx.createBufferSource();
+  src.buffer = buf;
+  src.connect(audioCtx.destination);
+  src.start(audioNextTime);
+  audioNextTime += buf.duration;
+}
+
+// ---- Video Decoding (WebCodecs + MSE fMP4) --------------------------------------------------
+
+function showFirstFrame() {
+  if (firstFrameShown) return;
+  firstFrameShown = true;
+  loadingEl.style.display = 'none';
+  viewportEl.style.display = 'flex';
+  updateClickHint();
+}
+
+function initWebCodecs(sps) {
+  const hex = (b) => b.toString(16).padStart(2, '0').toUpperCase();
+  const codec = sps && sps.length >= 4 ? `avc1.${hex(sps[1])}${hex(sps[2])}${hex(sps[3])}` : 'avc1.42E01F';
+  canvasEl.width = streamWidth;
+  canvasEl.height = streamHeight;
+  canvasEl.style.display = 'block';
+  videoEl.style.display = 'none';
+
+  videoDecoder = new VideoDecoder({
+    output: (frame) => {
+      if (canvasEl.width !== frame.displayWidth || canvasEl.height !== frame.displayHeight) {
+        canvasEl.width = frame.displayWidth;
+        canvasEl.height = frame.displayHeight;
+      }
+      ctx2d.drawImage(frame, 0, 0);
+      frame.close();
+      framesThisSec++;
+      showFirstFrame();
+    },
+    error: (err) => {
+      console.warn('[stream] WebCodecs error, requesting keyframe:', err);
+      wcConfigured = false;
+      sendJson({ type: 'keyframe' });
+    },
+  });
+  videoDecoder.configure({ codec, optimizeForLatency: true, hardwareAcceleration: 'prefer-hardware' });
+  wcConfigured = true;
+}
+
+function feedWebCodecs(annexB, isKeyframe) {
+  if (!wcConfigured) {
+    if (!isKeyframe) return;
+    const nals = splitAnnexBNals(annexB);
+    const sps = nals.find((n) => (n[0] & 0x1f) === 7);
+    if (!sps) return;
+    initWebCodecs(sps);
+  }
+  if (!videoDecoder || videoDecoder.state !== 'configured') return;
+  if (videoDecoder.decodeQueueSize > 4 && !isKeyframe) return;
+
+  const chunk = new EncodedVideoChunk({
+    type: isKeyframe ? 'key' : 'delta',
+    timestamp: wcTimestamp,
+    data: annexB,
+  });
+  wcTimestamp += 16667;
+  videoDecoder.decode(chunk);
+}
+
+function flushMseQueue() {
+  if (!sourceBuffer || sourceBuffer.updating || mseQueue.length === 0) return;
+  try {
+    const seg = mseQueue.shift();
+    sourceBuffer.appendBuffer(seg);
+  } catch (e) {
+    console.warn('[stream] MSE append failed, resetting:', e);
+    resetMse();
+    sendJson({ type: 'keyframe' });
+  }
+}
+
+function initMse(codec, initSegment) {
+  canvasEl.style.display = 'none';
+  videoEl.style.display = 'block';
+  mseCodec = codec;
+  mseQueue = [initSegment];
+  mediaSource = new MediaSource();
+  videoEl.src = URL.createObjectURL(mediaSource);
+
+  mediaSource.addEventListener('sourceopen', () => {
+    const mime = `video/mp4; codecs="${mseCodec}"`;
+    if (!MediaSource.isTypeSupported(mime)) {
+      console.error('[stream] MSE codec unsupported:', mime);
+      return;
+    }
+    sourceBuffer = mediaSource.addSourceBuffer(mime);
+    sourceBuffer.mode = 'segments';
+    sourceBuffer.addEventListener('updateend', () => {
+      // Smooth live-edge tracking (gentle 1.05x catchup, hard snap only if >220ms behind)
+      try {
+        if (videoEl.buffered.length > 0) {
+          const end = videoEl.buffered.end(videoEl.buffered.length - 1);
+          const start = videoEl.buffered.start(0);
+          if (videoEl.paused) videoEl.play().catch(() => {});
+          const lag = end - videoEl.currentTime;
+          if (lag > 0.22) {
+            videoEl.currentTime = Math.max(start, end - 0.03);
+            videoEl.playbackRate = 1.0;
+          } else if (lag > 0.07) {
+            videoEl.playbackRate = 1.05;
+          } else {
+            videoEl.playbackRate = 1.0;
+          }
+          // Prune old buffered video beyond 4 seconds to keep RAM tiny
+          if (end - start > 6 && !sourceBuffer.updating) {
+            sourceBuffer.remove(start, end - 2.0);
+            return;
+          }
+        }
+      } catch {}
+      flushMseQueue();
+    });
+    flushMseQueue();
+  });
+  mseStarted = true;
+}
+
+function resetMse() {
+  mseStarted = false;
+  mseQueue = [];
+  sourceBuffer = null;
+  if (mediaSource && videoEl.src) {
+    try { URL.revokeObjectURL(videoEl.src); } catch {}
+  }
+  mediaSource = null;
+  fmp4Muxer = new Fmp4Muxer(streamWidth, streamHeight, 60);
+}
+
+function feedMse(annexB, isKeyframe) {
+  if (!fmp4Muxer) fmp4Muxer = new Fmp4Muxer(streamWidth, streamHeight, 60);
+  const res = fmp4Muxer.pushAnnexB(annexB, isKeyframe);
+  if (!res) return;
+  framesThisSec++;
+  showFirstFrame();
+  if (!mseStarted && res.initSegment) {
+    initMse(res.codec, res.initSegment);
+  }
+  if (mseQueue.length > 15 && !isKeyframe) return;
+  mseQueue.push(res.mediaSegment);
+  flushMseQueue();
+}
+
+function handleVideoPacket(bytes) {
+  if (bytes.length <= 2) return;
+  const isKeyframe = (bytes[1] & 1) !== 0;
+  const annexB = bytes.subarray(2);
+  bytesThisSec += annexB.length;
+  if (useWebCodecs) {
+    feedWebCodecs(annexB, isKeyframe);
+  } else {
+    feedMse(annexB, isKeyframe);
+  }
+}
+
+// ---- Outbound Binary Input Helpers ----------------------------------------------------------
+
+function sendJson(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+}
+
+function sendBinary(buf) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(buf);
+}
+
+function sendMouseDelta(dx, dy) {
+  const ab = new ArrayBuffer(17);
+  const dv = new DataView(ab);
+  dv.setUint8(0, PKT_MOUSE_DELTA);
+  dv.setFloat64(1, dx, false);
+  dv.setFloat64(9, dy, false);
+  sendBinary(ab);
+}
+
+function sendMouseAbs(nx, ny) {
+  const ab = new ArrayBuffer(17);
+  const dv = new DataView(ab);
+  dv.setUint8(0, PKT_MOUSE_ABS);
+  dv.setFloat64(1, Math.max(0, Math.min(1, nx)), false);
+  dv.setFloat64(9, Math.max(0, Math.min(1, ny)), false);
+  sendBinary(ab);
+}
+
+function sendMouseBtn(button, action, mods) {
+  const ab = new ArrayBuffer(10);
+  const dv = new DataView(ab);
+  dv.setUint8(0, PKT_MOUSE_BTN);
+  dv.setInt32(1, button, false);
+  dv.setUint8(5, action);
+  dv.setInt32(6, mods, false);
+  sendBinary(ab);
+}
+
+function sendScroll(dx, dy) {
+  const ab = new ArrayBuffer(17);
+  const dv = new DataView(ab);
+  dv.setUint8(0, PKT_MOUSE_SCROLL);
+  dv.setFloat64(1, dx, false);
+  dv.setFloat64(9, dy, false);
+  sendBinary(ab);
+}
+
+function sendKey(glfwKey, action, mods) {
+  const ab = new ArrayBuffer(14);
+  const dv = new DataView(ab);
+  dv.setUint8(0, PKT_KEY);
+  dv.setInt32(1, glfwKey, false);
+  dv.setInt32(5, 0, false);
+  dv.setUint8(9, action);
+  dv.setInt32(10, mods, false);
+  sendBinary(ab);
+}
+
+function sendChar(codepoint, mods) {
+  const ab = new ArrayBuffer(9);
+  const dv = new DataView(ab);
+  dv.setUint8(0, PKT_CHAR);
+  dv.setInt32(1, codepoint, false);
+  dv.setInt32(5, mods, false);
+  sendBinary(ab);
+}
+
+function getMods(e) {
+  return (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
+}
+
+function mapMouseBtn(jsBtn) {
+  // JS: 0=left, 1=middle, 2=right -> GLFW: 0=left, 1=right, 2=middle
+  if (jsBtn === 0) return 0;
+  if (jsBtn === 2) return 1;
+  if (jsBtn === 1) return 2;
+  return jsBtn;
+}
+
+function activeMediaEl() {
+  return useWebCodecs ? canvasEl : videoEl;
+}
+
+function computeNormalizedVideoCoords(e) {
+  const el = activeMediaEl();
+  const rect = el.getBoundingClientRect();
+  const aspect = streamWidth / streamHeight;
+  let drawW = rect.width;
+  let drawH = rect.height;
+  let offX = rect.left;
+  let offY = rect.top;
+  if (rect.width / rect.height > aspect) {
+    drawW = rect.height * aspect;
+    offX = rect.left + (rect.width - drawW) / 2;
+  } else {
+    drawH = rect.width / aspect;
+    offY = rect.top + (rect.height - drawH) / 2;
+  }
+  return {
+    nx: (e.clientX - offX) / Math.max(1, drawW),
+    ny: (e.clientY - offY) / Math.max(1, drawH),
+  };
+}
+
+function isPointerLocked() {
+  return document.pointerLockElement === viewportEl || document.pointerLockElement === canvasEl || document.pointerLockElement === videoEl;
+}
+
+function updateClickHint() {
+  const locked = isPointerLocked();
+  document.body.classList.toggle('pointer-locked', locked);
+  clickHintEl.style.display = playing && firstFrameShown && mcCursorLocked && !locked ? 'block' : 'none';
+}
+
+// ---- Pointer & Keyboard Listeners -----------------------------------------------------------
+
+document.addEventListener('pointerlockchange', () => {
+  updateClickHint();
+  if (!isPointerLocked() && playing && mcCursorLocked) {
+    // User pressed Esc to exit browser pointer lock -> send Esc to Minecraft so Pause menu opens cleanly
+    sendJson({ type: 'release_all' });
+    sendKey(256, 1, 0);
+    sendKey(256, 0, 0);
+  }
+});
+
+viewportEl.addEventListener('contextmenu', (e) => e.preventDefault());
+
+viewportEl.addEventListener('mousedown', (e) => {
+  if (!playing || e.target.closest('#topbar')) return;
+  ensureAudio();
+  if (mcCursorLocked && !isPointerLocked()) {
+    viewportEl.requestPointerLock?.();
+    sendJson({ type: 'grab_mouse' });
+    return;
+  }
+  if (!mcCursorLocked) {
+    const { nx, ny } = computeNormalizedVideoCoords(e);
+    sendMouseAbs(nx, ny);
+  }
+  sendMouseBtn(mapMouseBtn(e.button), 1, getMods(e));
+});
+
+window.addEventListener('mouseup', (e) => {
+  if (!playing) return;
+  if (!mcCursorLocked && e.target.closest('#topbar')) return;
+  sendMouseBtn(mapMouseBtn(e.button), 0, getMods(e));
+});
+
+window.addEventListener('mousemove', (e) => {
+  if (!playing) return;
+  if (isPointerLocked()) {
+    if (e.movementX !== 0 || e.movementY !== 0) {
+      // Zero-delay immediate mouse delta delivery (no rAF frame wait!)
+      sendMouseDelta(e.movementX, e.movementY);
+    }
+  } else if (!mcCursorLocked) {
+    const { nx, ny } = computeNormalizedVideoCoords(e);
+    sendMouseAbs(nx, ny);
+  }
+});
+
+viewportEl.addEventListener(
+  'wheel',
+  (e) => {
+    if (!playing) return;
+    e.preventDefault();
+    const dy = e.deltaY > 0 ? -1 : e.deltaY < 0 ? 1 : 0;
+    const dx = e.deltaX > 0 ? -1 : e.deltaX < 0 ? 1 : 0;
+    sendScroll(dx, dy);
+  },
+  { passive: false },
+);
+
+window.addEventListener('keydown', (e) => {
+  if (!playing) return;
+  const glfw = CODE_TO_GLFW[e.code];
+  if (!glfw) return;
+  if (['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F3', 'F5', 'Backspace', 'Slash'].includes(e.code)) {
+    e.preventDefault();
+  }
+  sendKey(glfw, e.repeat ? 2 : 1, getMods(e));
+  if (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    sendChar(e.key.codePointAt(0), getMods(e));
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  if (!playing) return;
+  const glfw = CODE_TO_GLFW[e.code];
+  if (!glfw) return;
+  sendKey(glfw, 0, getMods(e));
+});
+
+window.addEventListener('blur', () => {
+  if (playing) sendJson({ type: 'release_all' });
+});
+
+// ---- Session Lifecycle & UI Controls --------------------------------------------------------
+
+function stopSession(errorMsg) {
+  playing = false;
+  firstFrameShown = false;
+  mcCursorLocked = false;
+  document.exitPointerLock?.();
+  document.body.classList.remove('pointer-locked');
+  if (ws) {
+    try { ws.close(); } catch {}
+    ws = null;
+  }
+  if (videoDecoder) {
+    try { videoDecoder.close(); } catch {}
+    videoDecoder = null;
+    wcConfigured = false;
+  }
+  resetMse();
+  loadingEl.style.display = 'none';
+  viewportEl.style.display = 'none';
+  lobbyEl.style.display = 'flex';
+  if (errorMsg) alert(errorMsg);
+  refreshServerInfo();
+}
+
+function startSession(username) {
+  ensureAudio();
+  lobbyEl.style.display = 'none';
+  loadingEl.style.display = 'flex';
+  loadingTitleEl.textContent = 'Launching Native Minecraft 1.21.1...';
+  loadingDetailEl.textContent = 'Spawning isolated Fabric + CSMC client on Mac Studio';
+  firstFrameShown = false;
+  playing = true;
+  wcConfigured = false;
+  resetMse();
+
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(`${proto}//${location.host}/ws`);
+  ws.binaryType = 'arraybuffer';
+
+  ws.addEventListener('open', () => {
+    ws.send(JSON.stringify({ type: 'start', username }));
+  });
+
+  ws.addEventListener('message', (ev) => {
+    if (ev.data instanceof ArrayBuffer) {
+      const bytes = new Uint8Array(ev.data);
+      if (bytes.length < 2) return;
+      if (bytes[0] === PKT_VIDEO_H264) {
+        handleVideoPacket(bytes);
+      } else if (bytes[0] === PKT_AUDIO_PCM) {
+        handleAudioPacket(new DataView(ev.data));
+      }
+      return;
+    }
+
+    let msg;
+    try {
+      msg = JSON.parse(String(ev.data));
+    } catch {
+      return;
+    }
+
+    if (msg.type === 'pong' && typeof msg.t === 'number') {
+      lastRttMs = performance.now() - msg.t;
+    } else if (msg.type === 'status') {
+      loadingTitleEl.textContent = msg.stage === 'streaming' ? 'Stream Ready — Joining Server...' : 'Starting Native Minecraft 1.21.1...';
+      loadingDetailEl.textContent = msg.detail || '';
+      if (msg.username) statUserEl.textContent = msg.username;
+    } else if (msg.type === 'ready') {
+      streamWidth = msg.width || 1280;
+      streamHeight = msg.height || 720;
+      if (msg.username) statUserEl.textContent = msg.username;
+    } else if (msg.type === 'cursor') {
+      mcCursorLocked = Boolean(msg.locked);
+      if (!mcCursorLocked && isPointerLocked()) {
+        document.exitPointerLock?.();
+      }
+      updateClickHint();
+    } else if (msg.type === 'error') {
+      stopSession(msg.message);
+    }
+  });
+
+  ws.addEventListener('close', () => {
+    if (playing) stopSession();
+  });
+}
+
+document.getElementById('join-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = usernameInput.value.trim() || 'Player';
+  localStorage.setItem('csmc_username', name);
+  startSession(name);
+});
+
+document.getElementById('cancel-btn').addEventListener('click', () => stopSession());
+btnLeave.addEventListener('click', () => stopSession());
+
+btnAudio.addEventListener('click', () => {
+  audioMuted = !audioMuted;
+  btnAudio.textContent = audioMuted ? '🔇 Muted' : '🔊 Sound On';
+  if (!audioMuted) ensureAudio();
+});
+
+btnFullscreen.addEventListener('click', () => {
+  if (!document.fullscreenElement) {
+    viewportEl.requestFullscreen?.().catch(() => {});
+  } else {
+    document.exitFullscreen?.().catch(() => {});
+  }
+});

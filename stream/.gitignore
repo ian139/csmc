@@ -1,0 +1,4 @@
+node_modules/
+vt-h264-enc
+*.crt
+*.key

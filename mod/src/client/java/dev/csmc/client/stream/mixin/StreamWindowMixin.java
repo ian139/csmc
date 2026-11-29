@@ -1,6 +1,8 @@
 package dev.csmc.client.stream.mixin;
 
 import com.mojang.blaze3d.platform.Window;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.Tesselator;
 import dev.csmc.client.stream.RemoteStreamBridge;
 import org.lwjgl.glfw.GLFW;
 import org.spongepowered.asm.mixin.Mixin;
@@ -26,10 +28,16 @@ public abstract class StreamWindowMixin {
         GLFW.glfwWindowHint(GLFW.GLFW_RESIZABLE, GLFW.GLFW_FALSE);
     }
 
-    @Inject(method = "updateDisplay", at = @At("HEAD"))
+    @Inject(method = "updateDisplay", at = @At("HEAD"), cancellable = true)
     private void csmc$captureEndOfFrame(CallbackInfo ci) {
         if (!RemoteStreamBridge.isEnabled()) return;
+        // Bypass GLFW.glfwSwapBuffers() so macOS WindowServer never stalls us at 60Hz
+        // or wastes GPU compositing 5 offscreen stream windows!
+        RenderSystem.replayQueue();
+        Tesselator.getInstance().clear();
         RemoteStreamBridge.onEndFrame(this.framebufferWidth, this.framebufferHeight);
+        GLFW.glfwPollEvents();
+        ci.cancel();
     }
 
     @Inject(method = "onFocus", at = @At("HEAD"), cancellable = true)

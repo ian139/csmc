@@ -68,15 +68,18 @@ public final class RemoteStreamBridge {
     private static final byte PKT_CONNECT       = 0x19;
     private static final byte PKT_DISCONNECT    = 0x1A;
     private static final byte PKT_SET_ACTIVE    = 0x1B;
+    private static final byte PKT_INPUT_PROBE   = 0x1C;
+    private static final byte PKT_SET_CODEC     = 0x1D;
 
     private static final int STREAM_PORT = Integer.getInteger("csmc.streamPort", 0);
     private static final String ENCODER_BIN = System.getProperty("csmc.encoderBin", "");
-    private static final int TARGET_FPS = Math.max(15, Math.min(60, Integer.getInteger("csmc.streamFps", 60)));
-    private static final int TARGET_BITRATE = Math.max(1_000_000, Integer.getInteger("csmc.streamBitrate", 4_800_000));
-    // Calibrated empirically on Apple Silicon macOS (64->50fps, 82->64fps => 76 locks right at ~60.0 FPS
-    // with zero spin-wait CPU burn, zero skipped frames, and zero MSE 60Hz timestamp drift).
-    private static final int ACTIVE_RENDER_FPS_CAP = TARGET_FPS >= 60 ? 76 : (int) Math.round(TARGET_FPS * 1.25);
-    private static final long MIN_CAPTURE_GAP_NS = 10_000_000L;
+    private static final String VIDEO_SOCK_PATH = System.getProperty("csmc.videoSock", "");
+    private static final String AUDIO_ENCODER_BIN = System.getProperty("csmc.audioEncoderBin", "");
+    private static final int AUDIO_BITRATE = Math.max(24_000, Integer.getInteger("csmc.audioBitrate", 64_000));
+    private static final int TARGET_FPS = Math.max(15, Math.min(120, Integer.getInteger("csmc.streamFps", 90)));
+    private static final int TARGET_BITRATE = Math.max(1_000_000, Integer.getInteger("csmc.streamBitrate", 1_800_000));
+    private static final long TARGET_FRAME_INTERVAL_NS = 1_000_000_000L / TARGET_FPS;
+    private static long nextFrameDeadlineNs = 0L;
     private static boolean swapIntervalCleared = false;
 
     private static final AtomicBoolean STARTED = new AtomicBoolean(false);
@@ -87,6 +90,7 @@ public final class RemoteStreamBridge {
     private static final Object WRITE_LOCK = new Object();
     private static volatile DataOutputStream clientOut;
     private static volatile boolean sessionActive = false;
+    private static volatile boolean useHevcCodec = false;
     private static volatile boolean cursorLockedState = false;
     private static final AtomicBoolean FORCE_KEYFRAME = new AtomicBoolean(true);
 
@@ -104,9 +108,15 @@ public final class RemoteStreamBridge {
     private static ByteBuffer[] shmSlots = null;
     private static int shmWriteSlot = 0;
 
-    // Encoder subprocess state
+    // Encoder subprocess state + per-frame latency telemetry
     private static final Object FRAME_SIGNAL = new Object();
     private static volatile int pendingSlot = -1;
+    private static volatile int pendingSeq = 0;
+    private static volatile int pendingCaptureUs = 0;
+    private static volatile int pendingInputWaitUs = 0;
+    private static volatile int drainedInputSeq = 0;
+    private static volatile long drainedInputRecvNs = 0L;
+    private static volatile int lastEchoedSeq = 0;
     private static final AtomicInteger ENC_WIDTH = new AtomicInteger(0);
     private static final AtomicInteger ENC_HEIGHT = new AtomicInteger(0);
     private static volatile Process encoderProcess;
@@ -114,9 +124,11 @@ public final class RemoteStreamBridge {
     private static volatile Thread encoderReadThread;
     private static volatile boolean titleReadySent = false;
 
-    // Audio loopback thread state
+    // Audio loopback thread + Opus encoder subprocess state
     private static volatile boolean audioRunning = false;
     private static volatile Thread audioThread;
+    private static volatile Process opusProcess;
+    private static volatile Thread opusReadThread;
 
     private RemoteStreamBridge() {}
 
@@ -132,10 +144,10 @@ public final class RemoteStreamBridge {
         return REMOTE_KEYS_DOWN.contains(key);
     }
 
-    /** Returns 74 FPS cap when active (delivers locked ~60 FPS on macOS with ~25% CPU and zero spin-wait), 5 FPS in standby. */
+    /** Returns 260 (unlimited, bypassing Minecraft's jittery Thread.sleep pacer in favor of our precision nanosecond pacer) when active, 5 FPS in standby. */
     public static int desiredRenderFps() {
         if (!titleReadySent) return 120;
-        return (clientOut != null && sessionActive) ? ACTIVE_RENDER_FPS_CAP : 5;
+        return (clientOut != null && sessionActive) ? 260 : 5;
     }
 
     public static void ensureStarted() {
@@ -153,6 +165,8 @@ public final class RemoteStreamBridge {
     private static void cleanupResources() {
         Process p = encoderProcess;
         if (p != null) p.destroyForcibly();
+        Process ap = opusProcess;
+        if (ap != null) ap.destroyForcibly();
         if (shmRaf != null) {
             try { shmRaf.close(); } catch (IOException ignored) {}
         }
@@ -214,9 +228,16 @@ public final class RemoteStreamBridge {
         ByteBuffer buf = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN);
         switch (type) {
             case PKT_MOUSE_DELTA -> {
-                if (payload.length < 16) return;
-                double dx = buf.getDouble();
-                double dy = buf.getDouble();
+                double dx, dy;
+                if (payload.length == 4) {
+                    dx = buf.getShort() / 16.0;
+                    dy = buf.getShort() / 16.0;
+                } else if (payload.length >= 16) {
+                    dx = buf.getDouble();
+                    dy = buf.getDouble();
+                } else {
+                    return;
+                }
                 INPUT_QUEUE.add(() -> {
                     Minecraft mc = Minecraft.getInstance();
                     if (mc == null || mc.mouseHandler == null) return;
@@ -229,9 +250,16 @@ public final class RemoteStreamBridge {
                 });
             }
             case PKT_MOUSE_ABS -> {
-                if (payload.length < 16) return;
-                double nx = buf.getDouble();
-                double ny = buf.getDouble();
+                double nx, ny;
+                if (payload.length == 4) {
+                    nx = (buf.getShort() & 0xFFFF) / 65535.0;
+                    ny = (buf.getShort() & 0xFFFF) / 65535.0;
+                } else if (payload.length >= 16) {
+                    nx = buf.getDouble();
+                    ny = buf.getDouble();
+                } else {
+                    return;
+                }
                 INPUT_QUEUE.add(() -> {
                     Minecraft mc = Minecraft.getInstance();
                     if (mc == null || mc.mouseHandler == null || mc.getWindow() == null) return;
@@ -247,10 +275,19 @@ public final class RemoteStreamBridge {
                 });
             }
             case PKT_MOUSE_BTN -> {
-                if (payload.length < 9) return;
-                int btn = buf.getInt();
-                int action = buf.get() & 0xFF;
-                int mods = buf.getInt();
+                int btn, action, mods;
+                if (payload.length == 1) {
+                    int packed = buf.get() & 0xFF;
+                    btn = packed & 7;
+                    action = (packed >>> 3) & 1;
+                    mods = (packed >>> 4) & 15;
+                } else if (payload.length >= 9) {
+                    btn = buf.getInt();
+                    action = buf.get() & 0xFF;
+                    mods = buf.getInt();
+                } else {
+                    return;
+                }
                 INPUT_QUEUE.add(() -> {
                     Minecraft mc = Minecraft.getInstance();
                     if (mc == null || mc.mouseHandler == null || mc.getWindow() == null) return;
@@ -263,9 +300,16 @@ public final class RemoteStreamBridge {
                 });
             }
             case PKT_MOUSE_SCROLL -> {
-                if (payload.length < 16) return;
-                double dx = buf.getDouble();
-                double dy = buf.getDouble();
+                double dx, dy;
+                if (payload.length == 4) {
+                    dx = buf.getShort() / 16.0;
+                    dy = buf.getShort() / 16.0;
+                } else if (payload.length >= 16) {
+                    dx = buf.getDouble();
+                    dy = buf.getDouble();
+                } else {
+                    return;
+                }
                 INPUT_QUEUE.add(() -> {
                     Minecraft mc = Minecraft.getInstance();
                     if (mc == null || mc.mouseHandler == null || mc.getWindow() == null) return;
@@ -278,11 +322,21 @@ public final class RemoteStreamBridge {
                 });
             }
             case PKT_KEY -> {
-                if (payload.length < 13) return;
-                int key = buf.getInt();
-                int scancode = buf.getInt();
-                int action = buf.get() & 0xFF;
-                int mods = buf.getInt();
+                int key, scancode, action, mods;
+                if (payload.length == 3) {
+                    key = buf.getShort() & 0xFFFF;
+                    int packed = buf.get() & 0xFF;
+                    scancode = 0;
+                    action = packed & 3;
+                    mods = (packed >>> 2) & 15;
+                } else if (payload.length >= 13) {
+                    key = buf.getInt();
+                    scancode = buf.getInt();
+                    action = buf.get() & 0xFF;
+                    mods = buf.getInt();
+                } else {
+                    return;
+                }
                 if (action == 1 || action == 2) {
                     REMOTE_KEYS_DOWN.add(key);
                 } else {
@@ -300,9 +354,16 @@ public final class RemoteStreamBridge {
                 });
             }
             case PKT_CHAR -> {
-                if (payload.length < 8) return;
-                int codepoint = buf.getInt();
-                int mods = buf.getInt();
+                int codepoint, mods;
+                if (payload.length == 4) {
+                    codepoint = buf.getInt();
+                    mods = 0;
+                } else if (payload.length >= 8) {
+                    codepoint = buf.getInt();
+                    mods = buf.getInt();
+                } else {
+                    return;
+                }
                 INPUT_QUEUE.add(() -> {
                     Minecraft mc = Minecraft.getInstance();
                     if (mc == null || mc.keyboardHandler == null || mc.getWindow() == null) return;
@@ -353,6 +414,19 @@ public final class RemoteStreamBridge {
                         ((StreamMinecraftAccess) mc).csmc$disconnectToStandby();
                     }
                 });
+            }
+            case PKT_INPUT_PROBE -> {
+                if (payload.length < 4) return;
+                final int seq = buf.getInt();
+                final long recvNs = System.nanoTime();
+                INPUT_QUEUE.add(() -> {
+                    drainedInputSeq = seq;
+                    drainedInputRecvNs = recvNs;
+                });
+            }
+            case PKT_SET_CODEC -> {
+                useHevcCodec = payload.length > 0 && payload[0] == 1;
+                FORCE_KEYFRAME.set(true);
             }
             default -> {}
         }
@@ -448,7 +522,6 @@ public final class RemoteStreamBridge {
     public static void onEndFrame(int width, int height) {
         if (!isEnabled()) return;
         ensureStarted();
-        drainInputs();
 
         if (width <= 0 || height <= 0) return;
 
@@ -468,6 +541,7 @@ public final class RemoteStreamBridge {
 
         // Skip GPU readback & VideoToolbox encoding completely while sitting warm in standby!
         if (clientOut == null || !sessionActive || shmSlots == null) {
+            nextFrameDeadlineNs = 0L;
             return;
         }
 
@@ -476,22 +550,48 @@ public final class RemoteStreamBridge {
             org.lwjgl.glfw.GLFW.glfwSwapInterval(0);
         }
 
-        long now = System.nanoTime();
-        if (now - lastCaptureNs < MIN_CAPTURE_GAP_NS) return;
-        lastCaptureNs = now;
-
         // Zero-frame-lag capture on Apple Silicon unified memory:
-        // Direct glReadPixels straight into the POSIX mmap shared memory slot eliminates
-        // the 2-frame (33.3ms) triple-PBO latency AND the intermediate memcpy!
+        // Direct glReadPixels straight into the POSIX mmap shared memory slot
         int slot = shmWriteSlot;
         shmWriteSlot = 1 - slot;
         ByteBuffer dst = shmSlots[slot];
         dst.clear();
+        long t0 = System.nanoTime();
         GL11.glReadBuffer(GL11.GL_BACK);
         GL11.glReadPixels(0, 0, width, height, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, dst);
+        long t1 = System.nanoTime();
+
+        int captureUs = (int) Math.min(65535L, Math.max(0L, (t1 - t0) / 1000L));
+        int echoSeq = drainedInputSeq;
+        int inputWaitUs = 0;
+        if (echoSeq != 0 && echoSeq != lastEchoedSeq) {
+            lastEchoedSeq = echoSeq;
+            inputWaitUs = (int) Math.min(65535L, Math.max(0L, (t0 - drainedInputRecvNs) / 1000L));
+        } else {
+            echoSeq = 0;
+        }
+        pendingSeq = echoSeq;
+        pendingCaptureUs = captureUs;
+        pendingInputWaitUs = inputWaitUs;
         pendingSlot = slot;
         synchronized (FRAME_SIGNAL) {
             FRAME_SIGNAL.notify();
+        }
+
+        // Precision nanosecond frame pacer AFTER notifying VideoToolbox (encode overlaps sleep!):
+        // Eliminates macOS Thread.sleep(1) 25% FPS undershoot and multi-ms frame-pacing jitter.
+        long nowEnd = System.nanoTime();
+        if (nextFrameDeadlineNs == 0L || nowEnd - nextFrameDeadlineNs > TARGET_FRAME_INTERVAL_NS * 3L) {
+            nextFrameDeadlineNs = nowEnd + TARGET_FRAME_INTERVAL_NS;
+        } else {
+            nextFrameDeadlineNs += TARGET_FRAME_INTERVAL_NS;
+        }
+        long rem = nextFrameDeadlineNs - nowEnd;
+        if (rem > 1_200_000L) {
+            java.util.concurrent.locks.LockSupport.parkNanos(rem - 700_000L);
+        }
+        while (System.nanoTime() < nextFrameDeadlineNs) {
+            Thread.onSpinWait();
         }
     }
 
@@ -524,24 +624,35 @@ public final class RemoteStreamBridge {
             shmSlots = new ByteBuffer[]{slot0, slot1};
             shmWriteSlot = 0;
 
-            ProcessBuilder pb = new ProcessBuilder(
-                    ENCODER_BIN,
-                    String.valueOf(width),
-                    String.valueOf(height),
-                    String.valueOf(TARGET_FPS),
-                    String.valueOf(TARGET_BITRATE),
-                    shmFile.getAbsolutePath()
-            );
+            ProcessBuilder pb = VIDEO_SOCK_PATH.isEmpty()
+                    ? new ProcessBuilder(
+                            ENCODER_BIN,
+                            String.valueOf(width),
+                            String.valueOf(height),
+                            String.valueOf(TARGET_FPS),
+                            String.valueOf(TARGET_BITRATE),
+                            shmFile.getAbsolutePath()
+                    )
+                    : new ProcessBuilder(
+                            ENCODER_BIN,
+                            String.valueOf(width),
+                            String.valueOf(height),
+                            String.valueOf(TARGET_FPS),
+                            String.valueOf(TARGET_BITRATE),
+                            shmFile.getAbsolutePath(),
+                            VIDEO_SOCK_PATH
+                    );
             pb.redirectError(ProcessBuilder.Redirect.INHERIT);
             Process proc = pb.start();
             encoderProcess = proc;
-            LOGGER.info("Started zero-copy VideoToolbox H.264 encoder {}x{}@{}fps ({} bps, shm={})",
-                    width, height, TARGET_FPS, TARGET_BITRATE, shmFile.getName());
+            LOGGER.info("Started zero-copy VideoToolbox encoder {}x{}@{}fps ({} bps, shm={}, directSock={})",
+                    width, height, TARGET_FPS, TARGET_BITRATE, shmFile.getName(), !VIDEO_SOCK_PATH.isEmpty());
 
-            // Tiny 8-byte trigger writer thread (zero frame payload over pipe!)
+            // Tiny 16-byte trigger writer thread: [4B slot][4B flags (bit0=key, bit1=hevc)][4B echoSeq][2B capUs][2B waitUs]
             encoderFeedThread = new Thread(() -> {
                 try (OutputStream os = new BufferedOutputStream(proc.getOutputStream(), 4096)) {
-                    byte[] trigger = new byte[8];
+                    byte[] trigger = new byte[16];
+                    ByteBuffer tb = ByteBuffer.wrap(trigger).order(ByteOrder.BIG_ENDIAN);
                     while (encoderProcess == proc && proc.isAlive()) {
                         int slot = pendingSlot;
                         if (slot < 0) {
@@ -550,16 +661,17 @@ public final class RemoteStreamBridge {
                             }
                             continue;
                         }
+                        int seq = pendingSeq;
+                        int capUs = pendingCaptureUs;
+                        int waitUs = pendingInputWaitUs;
                         pendingSlot = -1;
-                        int flags = FORCE_KEYFRAME.getAndSet(false) ? 1 : 0;
-                        trigger[0] = (byte) (slot >>> 24);
-                        trigger[1] = (byte) (slot >>> 16);
-                        trigger[2] = (byte) (slot >>> 8);
-                        trigger[3] = (byte) slot;
-                        trigger[4] = (byte) (flags >>> 24);
-                        trigger[5] = (byte) (flags >>> 16);
-                        trigger[6] = (byte) (flags >>> 8);
-                        trigger[7] = (byte) flags;
+                        int flags = (FORCE_KEYFRAME.getAndSet(false) ? 1 : 0) | (useHevcCodec ? 2 : 0);
+                        tb.clear();
+                        tb.putInt(slot);
+                        tb.putInt(flags);
+                        tb.putInt(seq);
+                        tb.putShort((short) (capUs & 0xFFFF));
+                        tb.putShort((short) (waitUs & 0xFFFF));
                         os.write(trigger);
                         os.flush();
                     }
@@ -569,63 +681,125 @@ public final class RemoteStreamBridge {
             encoderFeedThread.setDaemon(true);
             encoderFeedThread.start();
 
-            // Reader thread: reuses a growable buffer (zero per-frame byte[] alloc!)
-            encoderReadThread = new Thread(() -> {
-                byte[] pktBuf = new byte[128 * 1024];
-                try (DataInputStream dis = new DataInputStream(new BufferedInputStream(proc.getInputStream(), 256 * 1024))) {
-                    while (encoderProcess == proc) {
-                        byte flags = dis.readByte();
-                        int len = dis.readInt();
-                        if (len <= 0 || len > 8 * 1024 * 1024) break;
-                        if (pktBuf.length < len + 1) {
-                            pktBuf = new byte[len + 1 + 32768];
+            // Only run stdout reader if NOT bypassing Java via direct Unix domain socket
+            if (VIDEO_SOCK_PATH.isEmpty()) {
+                encoderReadThread = new Thread(() -> {
+                    byte[] pktBuf = new byte[128 * 1024];
+                    try (DataInputStream dis = new DataInputStream(new BufferedInputStream(proc.getInputStream(), 256 * 1024))) {
+                        while (encoderProcess == proc) {
+                            byte flags = dis.readByte();
+                            int echoSeq = dis.readInt();
+                            short capUs = dis.readShort();
+                            short encUs = dis.readShort();
+                            short waitUs = dis.readShort();
+                            int len = dis.readInt();
+                            if (len <= 0 || len > 8 * 1024 * 1024) break;
+                            int total = len + 11;
+                            if (pktBuf.length < total) {
+                                pktBuf = new byte[total + 32768];
+                            }
+                            ByteBuffer hb = ByteBuffer.wrap(pktBuf, 0, 11).order(ByteOrder.BIG_ENDIAN);
+                            hb.put(flags).putInt(echoSeq).putShort(capUs).putShort(encUs).putShort(waitUs);
+                            dis.readFully(pktBuf, 11, len);
+                            if (sessionActive) {
+                                sendPacketSlice(PKT_VIDEO_H264, pktBuf, total);
+                            }
                         }
-                        pktBuf[0] = flags;
-                        dis.readFully(pktBuf, 1, len);
-                        if (sessionActive) {
-                            sendPacketSlice(PKT_VIDEO_H264, pktBuf, len + 1);
-                        }
+                    } catch (Throwable ignored) {
                     }
-                } catch (Throwable ignored) {
-                }
-            }, "csmc-vt-read");
-            encoderReadThread.setDaemon(true);
-            encoderReadThread.start();
+                }, "csmc-vt-read");
+                encoderReadThread.setDaemon(true);
+                encoderReadThread.start();
+            }
         } catch (IOException e) {
             LOGGER.error("Failed to launch zero-copy VideoToolbox encoder {}", ENCODER_BIN, e);
         }
     }
 
-    // ---- OpenAL Soft Loopback Per-Player Isolated Audio ---------------------------------------
+    // ---- OpenAL Soft Loopback Per-Player Isolated Audio (Apple AudioToolbox Opus + DTX) -------
 
     public static void startAudioLoopback(long device) {
         if (!isEnabled() || device == 0L) return;
         stopAudioLoopback();
         audioRunning = true;
+
+        // Spawn Apple AudioToolbox Opus encoder if configured (cuts 188 KB/s PCM -> ~8 KB/s Opus, 0 KB/s silent!)
+        OutputStream opusInTmp = null;
+        if (!AUDIO_ENCODER_BIN.isEmpty() && new File(AUDIO_ENCODER_BIN).canExecute()) {
+            try {
+                ProcessBuilder pb = new ProcessBuilder(AUDIO_ENCODER_BIN, String.valueOf(AUDIO_BITRATE));
+                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+                Process ap = pb.start();
+                opusProcess = ap;
+                opusInTmp = new BufferedOutputStream(ap.getOutputStream(), 16384);
+
+                opusReadThread = new Thread(() -> {
+                    byte[] pktBuf = new byte[4096];
+                    try (DataInputStream dis = new DataInputStream(new BufferedInputStream(ap.getInputStream(), 16384))) {
+                        while (audioRunning && opusProcess == ap) {
+                            int len = dis.readUnsignedShort();
+                            if (len <= 0 || len > 4000) break;
+                            pktBuf[0] = 0x01; // codec 0x01 = Opus 48kHz stereo 20ms
+                            dis.readFully(pktBuf, 1, len);
+                            if (clientOut != null && sessionActive) {
+                                sendPacketSlice(PKT_AUDIO_PCM, pktBuf, len + 1);
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }, "csmc-opus-read");
+                opusReadThread.setDaemon(true);
+                opusReadThread.start();
+                LOGGER.info("Started native Apple AudioToolbox Opus encoder ({} bps + DTX)", AUDIO_BITRATE);
+            } catch (IOException e) {
+                LOGGER.warn("Failed to start Opus encoder, falling back to PCM: {}", e.getMessage());
+            }
+        }
+        final OutputStream opusOut = opusInTmp;
+
         audioThread = new Thread(() -> {
             final int sampleRate = 48000;
-            final int framesPerChunk = 960; // 20ms @ 48kHz
+            final int framesPerChunk = 480; // 10ms @ 48kHz (cuts audio framing latency in half!)
             final int samplesPerChunk = framesPerChunk * 2; // stereo
             ShortBuffer shortBuf = BufferUtils.createShortBuffer(samplesPerChunk);
-            byte[] packet = new byte[6 + samplesPerChunk * 2];
-            ByteBuffer hdr = ByteBuffer.wrap(packet).order(ByteOrder.BIG_ENDIAN);
+            byte[] rawPcm = new byte[samplesPerChunk * 2];
+            byte[] fallbackPacket = new byte[7 + samplesPerChunk * 2];
+            ByteBuffer hdr = ByteBuffer.wrap(fallbackPacket).order(ByteOrder.BIG_ENDIAN);
+            hdr.put((byte) 0x00); // codec 0x00 = raw PCM fallback
             hdr.putInt(sampleRate);
             hdr.putShort((short) 2);
 
+            int silentStreak = 100; // Start suppressed until audio plays (DTX)
             long nextTickNs = System.nanoTime();
             while (audioRunning) {
-                nextTickNs += 20_000_000L;
+                nextTickNs += 10_000_000L;
                 try {
                     shortBuf.clear();
                     SOFTLoopback.alcRenderSamplesSOFT(device, shortBuf, framesPerChunk);
                     if (clientOut != null && sessionActive) {
-                        int off = 6;
+                        int maxAbs = 0;
+                        int pOff = 0;
                         for (int i = 0; i < samplesPerChunk; i++) {
                             short s = shortBuf.get(i);
-                            packet[off++] = (byte) (s & 0xFF);
-                            packet[off++] = (byte) ((s >>> 8) & 0xFF);
+                            int a = s < 0 ? -s : s;
+                            if (a > maxAbs) maxAbs = a;
+                            rawPcm[pOff++] = (byte) (s & 0xFF);
+                            rawPcm[pOff++] = (byte) ((s >>> 8) & 0xFF);
                         }
-                        sendPacket(PKT_AUDIO_PCM, packet);
+                        if (maxAbs >= 24) {
+                            silentStreak = 0;
+                        } else {
+                            silentStreak++;
+                        }
+                        // DTX silence suppression: allow 20 frames (200ms) tail decay, then transmit 0 bytes!
+                        if (silentStreak <= 20) {
+                            if (opusOut != null) {
+                                opusOut.write(rawPcm);
+                                opusOut.flush();
+                            } else {
+                                System.arraycopy(rawPcm, 0, fallbackPacket, 7, rawPcm.length);
+                                sendPacket(PKT_AUDIO_PCM, fallbackPacket);
+                            }
+                        }
                     }
                 } catch (Throwable t) {
                     LOGGER.warn("OpenAL loopback pump stopped: {}", t.getMessage());
@@ -641,11 +815,14 @@ public final class RemoteStreamBridge {
         }, "csmc-al-loopback");
         audioThread.setDaemon(true);
         audioThread.start();
-        LOGGER.info("Started isolated OpenAL Soft loopback audio (48kHz stereo)");
+        LOGGER.info("Started isolated OpenAL Soft loopback audio (48kHz stereo, opus={})", opusOut != null);
     }
 
     public static void stopAudioLoopback() {
         audioRunning = false;
+        Process ap = opusProcess;
+        opusProcess = null;
+        if (ap != null) ap.destroyForcibly();
         Thread t = audioThread;
         audioThread = null;
         if (t != null) {

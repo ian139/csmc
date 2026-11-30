@@ -32,6 +32,12 @@ loom {
             runDir 'run'
             programArgs '--username', 'CsmcPlayer1', '--quickPlayMultiplayer', 'localhost:25565'
         }
+        hubClient {
+            client()
+            name 'Hub World Client'
+            runDir 'run'
+            programArgs '--username', 'CsmcPlayer1', '--quickPlaySingleplayer', 'CSMC Hub'
+        }
         lanClient2 {
             client()
             name 'LAN Test Client 2'

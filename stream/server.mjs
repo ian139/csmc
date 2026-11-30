@@ -11,12 +11,16 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import nodeDataChannel from 'node-datachannel';
 
-const { PeerConnection, setSctpSettings } = nodeDataChannel;
-// Tune native C++ usrsctp for ultra-low-latency real-time game streaming:
-// - 1ms SACK delay (down from 20ms)
-// - 30ms min RTO (down from 200ms -> 6.7x faster Wi-Fi packet loss recovery!)
-// - 32-MTU initial cwnd & maxBurst (sends entire IDR keyframes in 1 RTT!)
-// - RTCC (Real-Time Congestion Control, module 3)
+const {
+  PeerConnection,
+  Video,
+  H264RtpPacketizer,
+  RtpPacketizationConfig,
+  RtcpSrReporter,
+  RtcpNackResponder,
+  setSctpSettings,
+} = nodeDataChannel;
+// Tune native C++ usrsctp for ultra-low-latency input/control/audio DataChannels
 setSctpSettings({
   delayedSackTime: 1,
   minRetransmitTimeout: 45,
@@ -47,27 +51,75 @@ const CSMC_CACHE = process.env.CSMC_CACHE || path.join(os.homedir(), '.csmc', 'c
 const ENCODER_BIN = process.env.ENCODER_BIN || path.join(__dirname, 'vt-h264-enc');
 const IOSURFACE_LIB = process.env.IOSURFACE_LIB || path.join(__dirname, 'libcsmc-iosurface.dylib');
 const AUDIO_ENCODER_BIN = process.env.AUDIO_ENCODER_BIN || path.join(__dirname, 'at-opus-enc');
-const STREAM_WIDTH = Number(process.env.STREAM_WIDTH ?? 1920);
-const STREAM_HEIGHT = Number(process.env.STREAM_HEIGHT ?? 1080);
-const STREAM_FPS = Number(process.env.STREAM_FPS ?? 90);
-const STREAM_BITRATE = Number(process.env.STREAM_BITRATE ?? 4_200_000);
-const ABR_MIN_BPS = 2_000_000;
-const ABR_MAX_SOLO_BPS = Number(process.env.ABR_MAX_SOLO_BPS ?? 5_500_000);
-const ABR_MAX_MULTI_BPS = Number(process.env.ABR_MAX_MULTI_BPS ?? 3_000_000);
+const STREAM_WIDTH = Number(process.env.STREAM_WIDTH ?? 1600);
+const STREAM_HEIGHT = Number(process.env.STREAM_HEIGHT ?? 900);
+const STREAM_FPS = Number(process.env.STREAM_FPS ?? 60);
+const STREAM_BITRATE = Number(process.env.STREAM_BITRATE ?? 2_800_000);
+const ABR_MIN_BPS = 1_500_000;
+const ABR_MAX_SOLO_BPS = Number(process.env.ABR_MAX_SOLO_BPS ?? 4_200_000);
+const ABR_MAX_MULTI_BPS = Number(process.env.ABR_MAX_MULTI_BPS ?? 2_400_000);
 
-// Prefer direct LAN (10.x / 192.168.x / 172.16-31.x) over Tailscale overlay (fd7a:115c:a1e0:: / 100.64.0.0/10)
-// so LAN players get zero-tunnel UDP while remote Tailscale players still seamlessly connect!
+// Strictly prefer private RFC1918 LAN IPv4 (10.x / 192.168.x / 172.16-31.x) over BOTH
+// Tailscale overlay (fd7a:115c:a1e0:: / 100.64.0.0/10) AND public ISP IPv6 (e.g. 2601:...)
+// so LAN players always get zero-hop direct LAN UDP while remote players seamlessly connect!
+function isPrivateLanIpv4(ip) {
+  return /^10\./.test(ip) || /^192\.168\./.test(ip) || /^172\.(1[6-9]|2\d|3[01])\./.test(ip);
+}
+
 function classifyIceCandidate(cand) {
   const clean = cand.startsWith('a=') ? cand.slice(2) : cand;
   const parts = clean.split(' ');
   if (parts.length >= 5) {
     const ip = parts[4];
-    if (ip.startsWith('fd7a:115c:a1e0:') || /^100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\./.test(ip)) {
-      parts[3] = '100000000';
-      return { clean: parts.join(' '), isOverlay: true };
+    if (isPrivateLanIpv4(ip)) {
+      parts[3] = '2130706431';
+      return { clean: parts.join(' '), isOverlay: false };
     }
+    parts[3] = '100000000';
+    return { clean: parts.join(' '), isOverlay: true };
   }
   return { clean, isOverlay: false };
+}
+
+function parseVideoOfferParams(sdp) {
+  const lines = sdp.split(/\r?\n/);
+  let inVideo = false;
+  let mid = '0';
+  let playoutDelayId = 0;
+  const h264Pts = [];
+  const fmtps = new Map();
+
+  for (const line of lines) {
+    if (line.startsWith('m=')) {
+      inVideo = line.startsWith('m=video ');
+      continue;
+    }
+    if (!inVideo) continue;
+    if (line.startsWith('a=mid:')) {
+      mid = line.slice(6).trim();
+    } else if (line.startsWith('a=extmap:') && line.includes('rtp-hdrext/playout-delay')) {
+      const m = line.match(/^a=extmap:(\d+)/);
+      if (m) playoutDelayId = Number(m[1]);
+    } else if (line.startsWith('a=rtpmap:')) {
+      const m = line.match(/^a=rtpmap:(\d+)\s+H264\/90000/i);
+      if (m) h264Pts.push(Number(m[1]));
+    } else if (line.startsWith('a=fmtp:')) {
+      const m = line.match(/^a=fmtp:(\d+)\s+(.+)$/);
+      if (m) fmtps.set(Number(m[1]), m[2].trim());
+    }
+  }
+
+  if (h264Pts.length === 0) return { hasVideo: false };
+  // Prefer H.264 Constrained Baseline (42e0) matching kVTProfileLevel_H264_Baseline_AutoLevel
+  let chosen = h264Pts.find((pt) => {
+    const f = fmtps.get(pt) || '';
+    return f.includes('packetization-mode=1') && /profile-level-id=42e0/i.test(f);
+  });
+  if (chosen === undefined) {
+    chosen = h264Pts.find((pt) => (fmtps.get(pt) || '').includes('packetization-mode=1')) ?? h264Pts[0];
+  }
+  const fmtp = fmtps.get(chosen) || 'level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f';
+  return { hasVideo: true, mid, payloadType: chosen, fmtp, playoutDelayId };
 }
 
 const manifestPath = path.join(RUNTIME_DIR, 'runtime-manifest.json');
@@ -113,10 +165,15 @@ function sendBitrate(worker, bps) {
 function sendDcVideoFrame(worker, frame, isKey) {
   const dcVid = worker.dcVideo;
   if (!dcVid || !dcVid.isOpen()) return false;
+  if (worker.dcVideoNeedsKey) {
+    if (!isKey) return true; // Cleanly wait for fresh IDR — zero EncodingError!
+    worker.dcVideoNeedsKey = false;
+  }
   if (!isKey && dcVid.bufferedAmount() > 192 * 1024) {
-    // Only drop under severe congestion, and immediately schedule a clean IDR recovery
+    // Drop under severe congestion AND gate all subsequent P-frames until clean IDR arrives
+    worker.dcVideoNeedsKey = true;
     const now = Date.now();
-    if (worker.tcp && now - (worker.lastDropKeyAt || 0) > 500) {
+    if (worker.tcp && now - (worker.lastDropKeyAt || 0) > 400) {
       worker.lastDropKeyAt = now;
       sendTcpPacket(worker.tcp, PKT_KEYFRAME, Buffer.alloc(0));
     }
@@ -142,11 +199,42 @@ function sendDcVideoFrame(worker, frame, isKey) {
   }
 }
 
+function sendRtpVideoFrame(worker, frame, isKey, isHevc) {
+  const track = worker.rtpTrack;
+  if (!worker.rtpReady || !track || !track.isOpen()) return false;
+  if (isHevc) {
+    // RTP track uses H.264 — ensure encoder switched to H.264
+    if (worker.tcp && worker.codecMode !== 0) {
+      worker.codecMode = 0;
+      sendTcpPacket(worker.tcp, PKT_SET_CODEC, Buffer.from([0]));
+    }
+    return true;
+  }
+  if (worker.rtpNeedsKey) {
+    if (!isKey) return true;
+    worker.rtpNeedsKey = false;
+  }
+  if (frame.length <= 12) return true;
+  try {
+    worker.rtpCfg.timestamp = Math.round((performance.now() - worker.rtpStartMs) * 90) >>> 0;
+    track.sendMessageBinary(Buffer.from(frame.subarray(12)));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function closeWorkerRtc(worker) {
   if (!worker) return;
+  worker.rtpReady = false;
+  worker.rtpNeedsKey = true;
+  worker.rtpTrack = null;
+  worker.rtpCfg = null;
   worker.dcVideo = null;
+  worker.dcVideoNeedsKey = true;
   worker.dcAudio = null;
   worker.dcInput = null;
+  worker.dcCtrl = null;
   worker.pendingIce = [];
   worker.rtcRemoteReady = false;
   if (worker.pc) {
@@ -396,9 +484,17 @@ function spawnWorker() {
     cleanAbrTicks: 0,
     ws: null,
     pc: null,
+    rtpTrack: null,
+    rtpCfg: null,
+    rtpReady: false,
+    rtpNeedsKey: true,
+    rtpStartMs: 0,
+    lastPliAt: 0,
     dcVideo: null,
+    dcVideoNeedsKey: true,
     dcAudio: null,
     dcInput: null,
+    dcCtrl: null,
     pendingIce: [],
     rtcRemoteReady: false,
     pendingConnect: false,
@@ -442,6 +538,8 @@ function spawnWorker() {
         rOff += 4 + len;
 
         const isKey = frame.length > 1 && (frame[1] & 1) !== 0;
+        const isHevc = frame.length > 1 && (frame[1] & 2) !== 0;
+        if (sendRtpVideoFrame(worker, frame, isKey, isHevc)) continue;
         if (sendDcVideoFrame(worker, frame, isKey)) continue;
 
         const ws = worker.ws;
@@ -900,6 +998,74 @@ function handleRtcOffer(worker, ws, sdp) {
   worker.pendingIce = [];
   worker.rtcRemoteReady = false;
 
+  // If browser offered a recvonly video track, attach a native C++ H.264 SRTP video track
+  // with 0ms playout-delay + 1-RTT selective NACK + PLI keyframe recovery (zero SCTP HoL blocking!)
+  const videoOffer = parseVideoOfferParams(sdp);
+  if (videoOffer.hasVideo) {
+    const ssrc = (0x10000000 + Math.floor(Math.random() * 0x6fffffff)) >>> 0;
+    const video = new Video(videoOffer.mid, 'SendOnly');
+    video.addH264Codec(videoOffer.payloadType, videoOffer.fmtp);
+    video.addSSRC(ssrc, 'csmc-video', 'csmc-stream', 'csmc-video');
+    if (videoOffer.playoutDelayId > 0) {
+      video.parseSdpLine(`a=extmap:${videoOffer.playoutDelayId} http://www.webrtc.org/experiments/rtp-hdrext/playout-delay`);
+    }
+    const track = pc.addTrack(video);
+    const rtpCfg = new RtpPacketizationConfig(ssrc, 'csmc-video', videoOffer.payloadType, 90000);
+    if (videoOffer.playoutDelayId > 0) {
+      rtpCfg.playoutDelayId = videoOffer.playoutDelayId;
+      // 0ms min (immediate render when on-time), 50ms max (allows 1-2 RTT NACK recovery without dropping frames!)
+      rtpCfg.playoutDelayMin = 0;
+      rtpCfg.playoutDelayMax = 5;
+    }
+    const packetizer = new H264RtpPacketizer('LongStartSequence', rtpCfg, 1200);
+    packetizer.addToChain(new RtcpSrReporter(rtpCfg));
+    packetizer.addToChain(new RtcpNackResponder(1024));
+    track.setMediaHandler(packetizer);
+
+    worker.rtpTrack = track;
+    worker.rtpCfg = rtpCfg;
+    worker.rtpStartMs = performance.now();
+    worker.rtpNeedsKey = true;
+
+    const onTrackOpen = () => {
+      if (worker.pc !== pc) return;
+      worker.rtpReady = true;
+      worker.rtpNeedsKey = true;
+      const pair = pc.getSelectedCandidatePair?.();
+      const route = pair ? `${pair.local?.address}:${pair.local?.port} <-> ${pair.remote?.address}:${pair.remote?.port}` : 'udp';
+      console.log(`[csmc-stream] Native C++ WebRTC RTP H.264 active for ${worker.username || worker.id} (${route}, pt=${videoOffer.payloadType}, playoutDelayExt=${videoOffer.playoutDelayId})`);
+      if (worker.tcp) {
+        worker.codecMode = 0;
+        sendTcpPacket(worker.tcp, PKT_SET_CODEC, Buffer.from([0]));
+        sendTcpPacket(worker.tcp, PKT_KEYFRAME, Buffer.alloc(0));
+      }
+    };
+    if (track.isOpen()) onTrackOpen();
+    else track.onOpen(onTrackOpen);
+
+    // Walk full Compound RTCP packets (RFC 3550: RR=201 often precedes PLI=206/FMT=1 or FIR=206/FMT=4!)
+    track.onMessage((raw) => {
+      if (worker.pc !== pc || !worker.tcp) return;
+      const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+      let off = 0;
+      while (off + 4 <= buf.length) {
+        const pt = buf[off + 1];
+        const fmt = buf[off] & 0x1f;
+        const lenBytes = (buf.readUInt16BE(off + 2) + 1) * 4;
+        if (pt === 206 && (fmt === 1 || fmt === 4)) {
+          const now = Date.now();
+          if (now - worker.lastPliAt > 250) {
+            worker.lastPliAt = now;
+            sendTcpPacket(worker.tcp, PKT_KEYFRAME, Buffer.alloc(0));
+          }
+          break;
+        }
+        if (lenBytes <= 0) break;
+        off += lenBytes;
+      }
+    });
+  }
+
   pc.onLocalDescription((answerSdp, type) => {
     if (worker.pc !== pc || ws.readyState !== 1) return;
     if (type === 'answer') {
@@ -918,16 +1084,36 @@ function handleRtcOffer(worker, ws, sdp) {
     else sendCand();
   });
 
+  const handleInputMessage = (dc, raw) => {
+    if (worker.pc !== pc) return;
+    const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
+    if (buf.length < 1) return;
+    const type = buf[0];
+    if (type === PKT_UDP_PING) {
+      if (buf.length >= 11) {
+        const reportedRtt = buf.readUInt16BE(9);
+        if (reportedRtt > 0 && reportedRtt < 5000) worker.clientRttMs = reportedRtt;
+      }
+      try { dc.sendMessageBinary(buf.subarray(0, 9)); } catch {}
+      return;
+    }
+    if (worker.tcp && ((type >= 0x10 && type <= 0x18) || type === 0x1c)) {
+      sendTcpPacket(worker.tcp, type, buf.subarray(1));
+    }
+  };
+
   pc.onDataChannel((dc) => {
     if (worker.pc !== pc) return;
     const label = dc.getLabel();
     if (label === 'video') {
       worker.dcVideo = dc;
+      worker.dcVideoNeedsKey = true;
       const onOpen = () => {
         if (worker.pc !== pc) return;
+        worker.dcVideoNeedsKey = true;
         const pair = pc.getSelectedCandidatePair?.();
         const route = pair ? `${pair.local?.address}:${pair.local?.port} <-> ${pair.remote?.address}:${pair.remote?.port}` : 'udp';
-        console.log(`[csmc-stream] Native C++ UDP WebRTC active for ${worker.username || worker.id} (${route})`);
+        console.log(`[csmc-stream] Native C++ UDP DataChannel video active for ${worker.username || worker.id} (${route})`);
         if (worker.tcp) sendTcpPacket(worker.tcp, PKT_KEYFRAME, Buffer.alloc(0));
       };
       if (dc.isOpen()) onOpen();
@@ -936,19 +1122,10 @@ function handleRtcOffer(worker, ws, sdp) {
       worker.dcAudio = dc;
     } else if (label === 'input') {
       worker.dcInput = dc;
-      dc.onMessage((raw) => {
-        if (worker.pc !== pc) return;
-        const buf = Buffer.isBuffer(raw) ? raw : Buffer.from(raw);
-        if (buf.length < 1) return;
-        const type = buf[0];
-        if (type === PKT_UDP_PING) {
-          try { dc.sendMessageBinary(buf); } catch {}
-          return;
-        }
-        if (worker.tcp && ((type >= 0x10 && type <= 0x18) || type === 0x1c)) {
-          sendTcpPacket(worker.tcp, type, buf.subarray(1));
-        }
-      });
+      dc.onMessage((raw) => handleInputMessage(dc, raw));
+    } else if (label === 'ctrl') {
+      worker.dcCtrl = dc;
+      dc.onMessage((raw) => handleInputMessage(dc, raw));
     }
   });
 
@@ -989,22 +1166,27 @@ const abrTimer = setInterval(() => {
   const now = Date.now();
   for (const w of workers.values()) {
     if (!w.ws || !w.tcp || w.destroyed) continue;
-    const buf = (w.dcVideo && w.dcVideo.isOpen())
-      ? w.dcVideo.bufferedAmount()
-      : (w.ws.bufferedAmount || 0);
-    const congested = buf > 64 * 1024 || (now - (w.lastDropKeyAt || 0) < 1500);
+    const isRtp = Boolean(w.rtpReady && w.rtpTrack?.isOpen());
+    const buf = isRtp
+      ? (w.rtpTrack.bufferedAmount?.() || 0)
+      : (w.dcVideo && w.dcVideo.isOpen())
+        ? w.dcVideo.bufferedAmount()
+        : (w.ws.bufferedAmount || 0);
+    const rttMs = Math.max(w.pc?.rtt?.() ?? 0, w.clientRttMs || 0);
+    const recentPli = isRtp && (now - (w.lastPliAt || 0) < 2000);
+    const congested = buf > 64 * 1024 || rttMs > 28 || recentPli || (now - (w.lastDropKeyAt || 0) < 1500);
     if (congested) {
       w.cleanAbrTicks = 0;
-      const next = Math.max(ABR_MIN_BPS, Math.round(w.bitrateBps * 0.75));
+      const next = Math.max(ABR_MIN_BPS, Math.round(w.bitrateBps * 0.8));
       if (w.bitrateBps - next >= 200_000) sendBitrate(w, next);
     } else if (w.bitrateBps > maxBps) {
       w.cleanAbrTicks = 0;
       sendBitrate(w, maxBps);
-    } else if (buf < 12 * 1024) {
+    } else if (buf < 12 * 1024 && (rttMs === 0 || rttMs < 15)) {
       w.cleanAbrTicks = (w.cleanAbrTicks || 0) + 1;
-      if (w.cleanAbrTicks >= 3 && w.bitrateBps < maxBps) {
+      if (w.cleanAbrTicks >= 4 && w.bitrateBps < maxBps) {
         w.cleanAbrTicks = 0;
-        const next = Math.min(maxBps, w.bitrateBps + 400_000);
+        const next = Math.min(maxBps, w.bitrateBps + 300_000);
         if (next - w.bitrateBps >= 200_000) sendBitrate(w, next);
       }
     }

@@ -81,8 +81,8 @@ public final class RemoteStreamBridge {
     private static final String VIDEO_SOCK_PATH = System.getProperty("csmc.videoSock", "");
     private static final String AUDIO_ENCODER_BIN = System.getProperty("csmc.audioEncoderBin", "");
     private static final int AUDIO_BITRATE = Math.max(24_000, Integer.getInteger("csmc.audioBitrate", 64_000));
-    private static final int TARGET_FPS = Math.max(15, Math.min(120, Integer.getInteger("csmc.streamFps", 90)));
-    private static final int TARGET_BITRATE = Math.max(1_000_000, Integer.getInteger("csmc.streamBitrate", 5_000_000));
+    private static final int TARGET_FPS = Math.max(15, Math.min(120, Integer.getInteger("csmc.streamFps", 60)));
+    private static final int TARGET_BITRATE = Math.max(1_000_000, Integer.getInteger("csmc.streamBitrate", 4_500_000));
     private static final long TARGET_FRAME_INTERVAL_NS = 1_000_000_000L / TARGET_FPS;
     private static long nextFrameDeadlineNs = 0L;
     private static boolean swapIntervalCleared = false;

@@ -285,10 +285,10 @@ let outputCallback: VTCompressionOutputCallback = { _, _, status, _, sampleBuffe
 }
 
 func applyBitrate(_ sess: VTCompressionSession, bps: Int, codecMode: Int) {
-    // HEVC achieves superior visual sharpness at ~80% of equivalent H.264 bitrate
     let target = codecMode >= 1 ? max(1_400_000, Int(Double(bps) * 0.82)) : max(1_500_000, bps)
     VTSessionSetProperty(sess, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: target))
-    VTSessionSetProperty(sess, key: kVTCompressionPropertyKey_DataRateLimits, value: [NSNumber(value: Int(Double(target) * 1.40 / 8.0)), NSNumber(value: 1)] as CFArray)
+    // Tight 1.25x burst ceiling prevents Wi-Fi AP UDP queue drops during IDR keyframes
+    VTSessionSetProperty(sess, key: kVTCompressionPropertyKey_DataRateLimits, value: [NSNumber(value: Int(Double(target) * 1.25 / 8.0)), NSNumber(value: 1)] as CFArray)
 }
 
 func createSession(codecMode: Int, bitrateBps: Int) -> VTCompressionSession? {
@@ -317,15 +317,16 @@ func createSession(codecMode: Int, bitrateBps: Int) -> VTCompressionSession? {
     } else if codecMode == 1 {
         profile = kVTProfileLevel_HEVC_Main_AutoLevel
     } else {
-        profile = kVTProfileLevel_H264_Main_AutoLevel
+        // Exact match to WebRTC Constrained Baseline (42e01f) -> zero B-frames, fastest hardware decode
+        profile = kVTProfileLevel_H264_Baseline_AutoLevel
     }
     VTSessionSetProperty(sess, key: kVTCompressionPropertyKey_ProfileLevel, value: profile)
     VTSessionSetProperty(sess, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
     VTSessionSetProperty(sess, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: NSNumber(value: 0))
     VTSessionSetProperty(sess, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
-    // Infinite GOP: zero periodic keyframe burst spikes (IDR sent on demand via forceKey)
-    VTSessionSetProperty(sess, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: 0))
-    VTSessionSetProperty(sess, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: 0))
+    // 5-second IDR safety net + instant on-demand IDR via RTCP PLI / watchdog
+    VTSessionSetProperty(sess, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: max(180, fps * 5)))
+    VTSessionSetProperty(sess, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: 5.0))
     applyBitrate(sess, bps: bitrateBps, codecMode: codecMode)
     VTCompressionSessionPrepareToEncodeFrames(sess)
     return sess
@@ -403,26 +404,12 @@ while true {
     let pb: CVPixelBuffer
 
     if useIoSurface {
-        let surf = ioSurfaces[slot]
-        IOSurfaceLock(surf, .readOnly, nil)
-        let h = fastFrameHash(IOSurfaceGetBaseAddress(surf), byteCount: IOSurfaceGetAllocSize(surf))
-        IOSurfaceUnlock(surf, .readOnly, nil)
-        if !forceKey && curEchoSeq == 0 && h == lastFrameHash && (nowNs &- lastSentNs) < 250_000_000 {
-            continue
-        }
-        lastFrameHash = h
-        lastSentNs = nowNs
+        // Never skip frames! Constant 60fps delivery eliminates 7-15fps stutter on subtle motion/aiming.
         curEncStartNs = nowNs
         pb = ioPixelBuffers[slot]
     } else {
         guard let shmBase = shmBaseOpt, let pool = pixelBufferPool else { continue }
         let srcPtr = shmBase.advanced(by: slot * frameBytes)
-        let h = fastFrameHash(srcPtr, byteCount: frameBytes)
-        if !forceKey && curEchoSeq == 0 && h == lastFrameHash && (nowNs &- lastSentNs) < 250_000_000 {
-            continue
-        }
-        lastFrameHash = h
-        lastSentNs = nowNs
         curEncStartNs = nowNs
 
         var pbOpt: CVPixelBuffer?

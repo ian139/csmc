@@ -95,12 +95,18 @@ let rtcPc = null;
 let dcVideo = null;
 let dcAudio = null;
 let dcInput = null;
+let dcCtrl = null;
+let rtcRtpActive = false;
+let rtpLastBytes = 0;
+let rtpLastDecoded = 0;
+let rtpLastPli = 0;
+let rtpLastKeyReqAt = 0;
 let videoChunkParts = [];
 let videoChunkLen = 0;
 let playing = false;
 let streamWidth = 1920;
 let streamHeight = 1080;
-let streamFps = 90;
+let streamFps = 60;
 let mcCursorLocked = false;
 let audioMuted = false;
 
@@ -249,18 +255,37 @@ let audioDecoder = null;
 let opusTimestampUs = 0;
 let audioNextTime = 0;
 
-// Lossless mouse delta coalescer (flushes once per animation frame so 1000Hz mice never flood WS)
+// Lossless 4ms mouse coalescer: sends immediately if >=4ms since last send (0ms delay),
+// batches 500-1000Hz gaming mice to <=250Hz max so UDP/bridge is never flooded.
 let pendingDx = 0;
 let pendingDy = 0;
-let mouseFlushScheduled = false;
-function flushMouseDeltas() {
-  mouseFlushScheduled = false;
-  if (pendingDx !== 0 || pendingDy !== 0) {
-    const dx = pendingDx;
-    const dy = pendingDy;
+let lastMouseSentAt = 0;
+let mouseFlushTimer = null;
+function queueMouseDelta(dx, dy) {
+  pendingDx += dx;
+  pendingDy += dy;
+  const now = performance.now();
+  const elapsed = now - lastMouseSentAt;
+  if (elapsed >= 4) {
+    if (mouseFlushTimer) { clearTimeout(mouseFlushTimer); mouseFlushTimer = null; }
+    lastMouseSentAt = now;
+    const fx = pendingDx;
+    const fy = pendingDy;
     pendingDx = 0;
     pendingDy = 0;
-    sendMouseDelta(dx, dy);
+    sendMouseDelta(fx, fy);
+  } else if (!mouseFlushTimer) {
+    mouseFlushTimer = setTimeout(() => {
+      mouseFlushTimer = null;
+      if (pendingDx !== 0 || pendingDy !== 0) {
+        lastMouseSentAt = performance.now();
+        const fx = pendingDx;
+        const fy = pendingDy;
+        pendingDx = 0;
+        pendingDy = 0;
+        sendMouseDelta(fx, fy);
+      }
+    }, Math.max(1, Math.ceil(4 - elapsed)));
   }
 }
 
@@ -270,19 +295,51 @@ let bytesThisSec = 0;
 let lastRttMs = null;
 let firstFrameShown = false;
 
-setInterval(() => {
+setInterval(async () => {
   if (!playing) return;
+  let displayFps = framesThisSec;
+  if (rtcRtpActive && rtcPc) {
+    try {
+      const stats = await rtcPc.getStats();
+      stats.forEach((rep) => {
+        if (rep.type === 'inbound-rtp' && rep.kind === 'video') {
+          const prevBytes = rtpLastBytes;
+          if (typeof rep.bytesReceived === 'number') {
+            if (rtpLastBytes > 0 && rep.bytesReceived >= rtpLastBytes) {
+              bytesThisSec = rep.bytesReceived - rtpLastBytes;
+            }
+            rtpLastBytes = rep.bytesReceived;
+          }
+          if (typeof rep.framesPerSecond === 'number' && rep.framesPerSecond > 0) {
+            displayFps = Math.round(rep.framesPerSecond);
+          }
+          // Instant keyframe recovery if Chrome sent a PLI or decoded frames stalled while bytes arrived
+          const decNow = rep.framesDecoded || 0;
+          const pliNow = rep.pliCount || 0;
+          const stalled = (prevBytes > 0 && rep.bytesReceived > prevBytes && decNow === rtpLastDecoded) || pliNow > rtpLastPli;
+          rtpLastDecoded = decNow;
+          rtpLastPli = pliNow;
+          if (stalled && performance.now() - rtpLastKeyReqAt > 500) {
+            rtpLastKeyReqAt = performance.now();
+            const kf = new Uint8Array([0x16]);
+            sendBinary(kf);
+          }
+        }
+      });
+    } catch {}
+  }
   const mbps = ((bytesThisSec * 8) / 1_000_000).toFixed(1);
   const rttTxt = lastRttMs !== null ? ` • ${Math.round(lastRttMs)}ms RTT` : '';
-  const udpTxt = dcVideo?.readyState === 'open' ? ' • UDP' : ' • WS';
-  statMetricsEl.textContent = `${framesThisSec} fps • ${mbps} Mbps${rttTxt} • ${decoderMode}${udpTxt}`;
+  const udpTxt = (rtcRtpActive || dcVideo?.readyState === 'open') ? ' • UDP' : ' • WS';
+  statMetricsEl.textContent = `${displayFps} fps • ${mbps} Mbps${rttTxt} • ${decoderMode}${udpTxt}`;
   framesThisSec = 0;
   bytesThisSec = 0;
   if (dcInput && dcInput.readyState === 'open') {
-    const ab = new ArrayBuffer(9);
+    const ab = new ArrayBuffer(11);
     const dv = new DataView(ab);
     dv.setUint8(0, PKT_UDP_PING);
     dv.setFloat64(1, performance.now(), false);
+    dv.setUint16(9, Math.min(4999, Math.max(0, Math.round(lastRttMs || 0))), false);
     try { dcInput.send(ab); return; } catch {}
   }
   sendJson({ type: 'ping', t: performance.now() });
@@ -466,8 +523,7 @@ function feedWebCodecs(annexB, isKeyframe, codecMode) {
     }
   }
   if (!videoDecoder || videoDecoder.state !== 'configured') return;
-  if (videoDecoder.decodeQueueSize > 3 && !isKeyframe) return;
-
+  // Never drop a P-frame mid-GOP (causes instant EncodingError!); decode every frame cleanly.
   const chunk = new EncodedVideoChunk({
     type: isKeyframe ? 'key' : 'delta',
     timestamp: wcTimestamp,
@@ -611,6 +667,9 @@ function sendJson(obj) {
 }
 
 function sendBinary(buf) {
+  if (dcCtrl && dcCtrl.readyState === 'open') {
+    try { dcCtrl.send(buf); return; } catch {}
+  }
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(buf);
 }
 
@@ -690,7 +749,7 @@ function mapMouseBtn(jsBtn) {
 }
 
 function activeMediaEl() {
-  return useWebCodecs ? canvasEl : videoEl;
+  return rtcRtpActive ? videoEl : (useWebCodecs ? canvasEl : videoEl);
 }
 
 function computeNormalizedVideoCoords(e) {
@@ -763,8 +822,7 @@ window.addEventListener('mousemove', (e) => {
   if (!playing) return;
   if (isPointerLocked()) {
     if (e.movementX !== 0 || e.movementY !== 0) {
-      // Zero-delay immediate mouse delta delivery (no rAF frame wait!)
-      sendMouseDelta(e.movementX, e.movementY);
+      queueMouseDelta(e.movementX, e.movementY);
     }
   } else if (!mcCursorLocked) {
     const { nx, ny } = computeNormalizedVideoCoords(e);
@@ -811,11 +869,19 @@ window.addEventListener('blur', () => {
 // ---- Session Lifecycle & UI Controls --------------------------------------------------------
 
 function closeRtc() {
+  rtcRtpActive = false;
+  rtpLastBytes = 0;
+  rtpLastDecoded = 0;
+  rtpLastPli = 0;
   dcVideo = null;
   dcAudio = null;
   dcInput = null;
+  dcCtrl = null;
   videoChunkParts = [];
   videoChunkLen = 0;
+  if (videoEl.srcObject) {
+    try { videoEl.srcObject = null; } catch {}
+  }
   if (rtcPc) {
     try { rtcPc.close(); } catch {}
     rtcPc = null;
@@ -829,12 +895,53 @@ async function startRtc() {
     const pc = new RTCPeerConnection({ iceServers: [] });
     rtcPc = pc;
 
-    const vid = pc.createDataChannel('video', { ordered: true });
-    vid.binaryType = 'arraybuffer';
-    vid.onmessage = (ev) => {
-      if (ev.data instanceof ArrayBuffer) handleIncomingVideoBytes(new Uint8Array(ev.data));
+    // Request a native hardware-decoded WebRTC H.264 RTP video track (zero SCTP HoL blocking!)
+    const tx = pc.addTransceiver('video', { direction: 'recvonly' });
+    if (typeof tx.setCodecPreferences === 'function' && typeof RTCRtpReceiver?.getCapabilities === 'function') {
+      const caps = RTCRtpReceiver.getCapabilities('video');
+      if (caps?.codecs) {
+        const h264 = caps.codecs.filter((c) => c.mimeType.toLowerCase() === 'video/h264');
+        const others = caps.codecs.filter((c) => c.mimeType.toLowerCase() !== 'video/h264');
+        if (h264.length > 0) {
+          try { tx.setCodecPreferences([...h264, ...others]); } catch {}
+        }
+      }
+    }
+
+    pc.ontrack = (ev) => {
+      if (rtcPc !== pc || ev.track.kind !== 'video') return;
+      try {
+        if ('playoutDelayHint' in ev.receiver) ev.receiver.playoutDelayHint = 0;
+        if ('jitterBufferTarget' in ev.receiver) ev.receiver.jitterBufferTarget = 0;
+      } catch {}
+      rtcRtpActive = true;
+      rtpLastBytes = 0;
+      decoderMode = 'WebRTC RTP H.264';
+      canvasEl.style.display = 'none';
+      videoEl.style.display = 'block';
+      videoEl.muted = true;
+      videoEl.playsInline = true;
+      videoEl.srcObject = new MediaStream([ev.track]);
+      videoEl.play().catch(() => {});
+
+      if (typeof videoEl.requestVideoFrameCallback === 'function') {
+        const onFrame = () => {
+          if (!playing || !rtcRtpActive || rtcPc !== pc) return;
+          framesThisSec++;
+          showFirstFrame();
+          videoEl.requestVideoFrameCallback(onFrame);
+        };
+        videoEl.requestVideoFrameCallback(onFrame);
+      } else {
+        videoEl.addEventListener('playing', showFirstFrame, { once: true });
+      }
     };
-    dcVideo = vid;
+
+    window.__csmcRtcPc = pc;
+
+    const ctrl = pc.createDataChannel('ctrl', { ordered: true });
+    ctrl.binaryType = 'arraybuffer';
+    dcCtrl = ctrl;
 
     const aud = pc.createDataChannel('audio', { ordered: false, maxRetransmits: 0 });
     aud.binaryType = 'arraybuffer';
@@ -919,7 +1026,8 @@ function startSession(username) {
   ws.addEventListener('open', async () => {
     await codecProbePromise;
     if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'start', username, codec: preferredCodec }));
+      // Start in H.264 so native WebRTC RTP H.264 attaches instantaneously with zero codec-switch delay
+      ws.send(JSON.stringify({ type: 'start', username, codec: 'h264' }));
       startRtc();
     }
   });
@@ -929,7 +1037,7 @@ function startSession(username) {
       const bytes = new Uint8Array(ev.data);
       if (bytes.length < 2) return;
       if (bytes[0] === PKT_VIDEO_H264 || bytes[0] === PKT_VIDEO_CHUNK) {
-        handleIncomingVideoBytes(bytes);
+        if (!rtcRtpActive) handleIncomingVideoBytes(bytes);
       } else if (bytes[0] === PKT_AUDIO_PCM) {
         handleAudioPacket(new DataView(ev.data));
       }
